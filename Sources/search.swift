@@ -16,8 +16,8 @@ private final class ResultTable: NSTableView {
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
 }
 
-/// A small search box: type, press Return, then click a song or press Return again to play it.
-final class SearchPanel: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+/// A small search box: songs show up while you type. Click one, or press Return to pick and Return again to play.
+final class SearchPanel: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
     let panel: NSPanel
     let field = NSSearchField()
     let status = NSTextField(labelWithString: "")
@@ -25,6 +25,9 @@ final class SearchPanel: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     private let size = NSSize(width: 380, height: 420)
     private(set) var results: [Found] = []
     private var asked = 0
+    private var shownFor = ""                // the words the shown songs are for
+    private var ideas: [Found] = []
+    private var typing: DispatchWorkItem?
     var onSearch: ((String, @escaping ([Found]?) -> Void) -> Void)?
     var onPlay: ((Song) -> Void)?
     var onClose: (() -> Void)?
@@ -54,6 +57,7 @@ final class SearchPanel: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         field.sendsWholeSearchString = true
         field.target = self
         field.action = #selector(search)
+        field.delegate = self
         let x = NSButton(image: NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "Close")!, target: self, action: #selector(cancel))
         x.isBordered = false
         x.symbolConfiguration = .init(pointSize: 17, weight: .medium)
@@ -99,6 +103,8 @@ final class SearchPanel: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     func show(_ ideas: [Found] = []) {
         if field.stringValue.isEmpty || results.isEmpty {
             field.stringValue = ""
+            self.ideas = ideas
+            shownFor = ""
             set(ideas)
             status.stringValue = ideas.isEmpty ? "Type a song name and press Return" : "Songs for you, or type a song name and press Return"
         }
@@ -109,27 +115,54 @@ final class SearchPanel: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         panel.makeFirstResponder(field)
         field.selectText(nil)
     }
-    func close() { asked += 1; panel.orderOut(nil) }
+    func close() { asked += 1; typing?.cancel(); panel.orderOut(nil) }
     @objc func cancel() { close(); onClose?() }
 
+    private var typed: String { field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// Return in the search field.
     @objc func search() {
-        let q = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        typing?.cancel()
+        let q = typed
+        if !q.isEmpty, q == shownFor, !results.isEmpty { pickFirst(); return }
+        run(q, live: false)
+    }
+    /// Searches a moment after typing stops.
+    func controlTextDidChange(_ n: Notification) {
+        typing?.cancel()
+        let q = typed
+        if q.isEmpty {
+            asked += 1
+            shownFor = ""
+            set(ideas)
+            status.stringValue = ideas.isEmpty ? "Type a song name" : "Songs for you, or type a song name"
+            return
+        }
+        guard q.count >= 2 else { return }
+        let w = DispatchWorkItem { [weak self] in self?.run(q, live: true) }
+        typing = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: w)
+    }
+    private func run(_ q: String, live: Bool) {
         asked += 1
         let n = asked
-        set([])
-        guard !q.isEmpty else { status.stringValue = "Type a song name and press Return"; return }
+        guard !q.isEmpty else { set([]); status.stringValue = "Type a song name and press Return"; return }
+        if !live { set([]) }
         status.stringValue = "Searching…"
         onSearch?(q) { [weak self] found in
             guard let self = self, self.asked == n else { return }
+            self.shownFor = q
             self.set(found ?? [])
             if found == nil { self.status.stringValue = "Search didn't work. Check your internet connection." }
             else if self.results.isEmpty { self.status.stringValue = "No songs found" }
-            else {
-                self.status.stringValue = "Click a song to play it"
-                self.table.selectRowIndexes([0], byExtendingSelection: false)
-                self.panel.makeFirstResponder(self.table)
-            }
+            else if live { self.status.stringValue = "Click a song to play it, or press Return" }
+            else { self.pickFirst() }
         }
+    }
+    private func pickFirst() {
+        status.stringValue = "Click a song to play it"
+        table.selectRowIndexes([0], byExtendingSelection: false)
+        panel.makeFirstResponder(table)
     }
     func set(_ r: [Found]) { results = r; table.reloadData() }
     @objc private func playClicked() { play(table.clickedRow) }

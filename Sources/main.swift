@@ -8,6 +8,42 @@ func png(_ v: NSView, _ path: String) {
 }
 let app = NSApplication.shared
 let args = CommandLine.arguments
+// Times searches without playing anything or showing anything.
+if args.contains("--speedtest") {
+    let e = Engine()
+    let words = ["naatu naatu", "samajavaragamana", "srilatha song", "arijit singh", "buttabomma", "kesariya"]
+    var i = 0
+    func next() {
+        guard i < words.count * 2 else { exit(0) }
+        let q = words[i % words.count], stopped = i < words.count, t = Date()
+        i += 1
+        e.search(q, stopped: stopped) { f in
+            print("\(stopped ? "stopped" : "playing")  \(q): \(f?.count ?? -1) songs in \(Int(Date().timeIntervalSince(t) * 1000)) ms, first: \(f?.first?.song.name ?? "-")")
+            next()
+        }
+    }
+    next()
+    RunLoop.main.run(until: Date().addingTimeInterval(60))
+    print("timed out"); exit(1)
+}
+// Types into a hidden search box and checks songs show up without pressing Return.
+if args.contains("--typetest") {
+    let e = Engine(), p = SearchPanel()
+    p.onSearch = { q, done in e.search(q, stopped: true, done) }
+    let t = Date()
+    for part in ["s", "sr", "sril", "srilatha"] {      // fast typing: only the last word should be searched
+        p.field.stringValue = part
+        p.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+    }
+    RunLoop.main.run(until: Date().addingTimeInterval(3))
+    print("while typing: \(p.results.count) songs, status \"\(p.status.stringValue)\", first \(p.results.first?.song.name ?? "-"), within \(Int(Date().timeIntervalSince(t) * 1000)) ms window")
+    p.search()
+    print("after Return: status \"\(p.status.stringValue)\"")
+    p.field.stringValue = ""
+    p.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+    print("after clearing: \(p.results.count) songs, status \"\(p.status.stringValue)\"")
+    exit(0)
+}
 let player = Player()
 if args.count == 3, args[1] == "--icon" {
     let img = NSImage(size: NSSize(width: 512, height: 512), flipped: false) { _ in

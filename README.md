@@ -25,7 +25,7 @@ If your Mac asks to install Apple's Command Line Tools, say yes, wait for it to 
 
 ## What it does
 
-- **Search:** find any song and play it.
+- **Search:** songs show up as you type, in about half a second. Pick one to play it.
 - **Songs for you:** always 10 songs based on your listening. Songs you have already heard or been shown are left out.
 - **Keeps going:** when your songs run out, it plays the next one from your list.
 - **Popup:** shows each new song, with Stop, Pause, Next and search. It never takes over your screen or your typing.
@@ -62,6 +62,7 @@ Think of Pear as the music system and this app as the remote control. The instal
 
 - Your listening history stays on your Mac, in `~/Library/Application Support/Ad free player/listening.json`.
 - To find suggestions, the app sends YouTube Music the IDs of a few songs you played, without any account.
+- When you search, the words you type go straight to YouTube Music, without any account.
 - Only apps on your own Mac can reach Pear's controls, and they need a random key made on your Mac.
 
 ## Update

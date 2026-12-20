@@ -244,28 +244,53 @@ final class Engine {
     }
 
     /// Songs matching `text`, or nil if the search failed. If nothing is playing, Pear is opened silently first.
+    /// Searches YouTube Music straight away, without waiting for Pear or for other Pear jobs.
+    /// Pear is only asked when the direct search fails and Pear is already open.
+    private let finder: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 5
+        c.httpShouldSetCookies = false
+        return URLSession(configuration: c)
+    }()
+    // "params" limits the results to songs.
+    private static let songsOnly = "EgWKAQIIAWoKEAkQBRAKEAMQBA=="
     func search(_ text: String, stopped: Bool, _ done: @escaping ([Found]?) -> Void) {
-        let g: Int, wasStopping = stopping, closed = stopped && (stopping || pear == nil)
-        if closed { generation += 1; stopping = false; idle = true }
-        g = generation
-        work.async { [self] in
-            active = g
+        let began = Date(), pearOpen = pear != nil && !stopped
+        var r = URLRequest(url: URL(string: "https://music.youtube.com/youtubei/v1/search?prettyPrint=false")!)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "context": ["client": ["clientName": "WEB_REMIX", "clientVersion": "1.20261201.01.00", "hl": "en"]],
+            "query": text, "params": Engine.songsOnly] as [String: Any])
+        finder.dataTask(with: r) { [weak self] d, resp, _ in
             var out: [Found]?
-            if closed {
-                if wasStopping { _ = wait(8) { pear == nil } }
-                if !cancelled, let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID), (try? prepareSettings(first: nil)) != nil {
-                    open(app)
-                    _ = wait(40) { login() }
-                }
+            if (resp as? HTTPURLResponse)?.statusCode == 200, let d = d, let j = try? JSONSerialization.jsonObject(with: d) {
+                out = Engine.songs(in: j)
             }
-            // "params" limits the results to songs. Pear can't answer until its page has loaded.
-            let body = ["query": text, "params": "EgWKAQIIAWoKEAkQBRAKEAMQBA=="]
-            _ = wait(closed ? 40 : 10) {
+            let ms = Int(Date().timeIntervalSince(began) * 1000)
+            if let out = out {
+                log("search \"\(text)\": \(out.count) songs in \(ms) ms")
+                DispatchQueue.main.async { done(out) }
+            } else if let self = self, pearOpen {
+                log("search \"\(text)\": direct failed after \(ms) ms, asking Pear")
+                self.searchPear(text, began, done)
+            } else {
+                log("search \"\(text)\": failed after \(ms) ms")
+                DispatchQueue.main.async { done(nil) }
+            }
+        }.resume()
+    }
+    private func searchPear(_ text: String, _ began: Date, _ done: @escaping ([Found]?) -> Void) {
+        work.async { [self] in
+            var out: [Found]?
+            let body = ["query": text, "params": Engine.songsOnly]
+            _ = wait(5) {
                 let r = request("POST", "/api/v1/search", body)
                 if r.code == 401 { _ = login() }
                 if r.code == 200, let j = r.json as? [String: Any] { out = Engine.songs(in: j) }
                 return out != nil
             }
+            log("search \"\(text)\": Pear gave \(out?.count ?? -1) songs in \(Int(Date().timeIntervalSince(began) * 1000)) ms")
             DispatchQueue.main.async { done(out) }
         }
     }
