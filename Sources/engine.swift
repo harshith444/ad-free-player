@@ -1,7 +1,5 @@
 import AppKit
 
-struct Song { let id: String; let name: String }
-
 func log(_ s: String) {
     let url = URL(fileURLWithPath: "/tmp/ad-free-player.log")
     let line = "\(Date()) \(s)\n".data(using: .utf8)!
@@ -21,10 +19,12 @@ final class Engine {
     enum Failure: Error { case notInstalled, noAnswer }
 
     private let bundleID = "com.github.th-ch.youtube-music"
-    private let base = "http://127.0.0.1:26538"
+    private let base = "http://127.0.0.1:" + (ProcessInfo.processInfo.environment["ADFREE_TEST_PORT"] ?? "26538")
     private let work = DispatchQueue(label: "adfree.pear")   // one request at a time, in order
     private var token: String?
     private var generation = 0, active = 0                   // a newer start or stop cancels an older start
+    private var batch = 0                                    // a newer list to play stops the older one from being added
+    private var mine: Set<String> = []                       // songs the user put in the queue, which come before suggestions
     private var cancelled: Bool { active != generation }
     private(set) var idle = false                                 // Pear was opened only for a search, with no music
     private(set) var stopping = false                             // Pear was told to quit and may still be closing
@@ -36,7 +36,8 @@ final class Engine {
     }()
 
     private var settings: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/YouTube Music/config.json")
+        if let t = ProcessInfo.processInfo.environment["ADFREE_TEST_DIR"] { return URL(fileURLWithPath: t + "/config.json") }   // tests use a Pear of their own
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/YouTube Music/config.json")
     }
     var pear: NSRunningApplication? {
         NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first { !$0.isTerminated }
@@ -180,9 +181,11 @@ final class Engine {
     }
     func shutdown() {
         generation += 1
+        batch += 1
         stopping = pear != nil
         idle = false
         pear?.terminate()
+        work.async { [self] in mine = [] }
     }
 
     // MARK: Controls
@@ -202,10 +205,18 @@ final class Engine {
         resume()   // in case it was paused
     }
 
-    /// Adds a song after everything else in the queue, and plays it now.
-    func play(_ s: Song, _ done: @escaping (Bool) -> Void) {
+    /// Plays a song now. Songs the user queued still come after it; `atEnd` puts it after the whole queue.
+    func play(_ s: Song, atEnd: Bool = false, _ done: @escaping (Bool) -> Void) {
+        batch += 1
         work.async { [self] in
-            let ok = playNow(s)
+            let q = readQueue(), waiting = q.songs.dropFirst(q.index + 1).contains { mine.contains($0.id) && $0.id != s.id }
+            var ok = false
+            if !atEnd, waiting, q.songs.indices.contains(q.index), q.songs[q.index].id != s.id, place(s, last: false) {
+                _ = request("PATCH", "/api/v1/queue", ["index": readQueue().index + 1])
+                _ = request("POST", "/api/v1/play")
+                ok = true
+            } else { ok = playNow(s) }
+            mine.remove(s.id)
             DispatchQueue.main.async { done(ok) }
         }
     }
@@ -234,13 +245,57 @@ final class Engine {
     }
 
     /// Adds songs after everything else in the queue, without changing what is playing.
-    func append(_ songs: [Song]) {
-        work.async { [self] in
-            for s in songs where !cancelled && !readQueue().songs.contains(where: { $0.id == s.id }) {
-                _ = request("POST", "/api/v1/queue", ["videoId": s.id, "insertPosition": "INSERT_AT_END"])
-                if !wait(8, { readQueue().songs.last?.id == s.id }) { log("could not queue \(s.name)") }
+    /// `again` also takes songs that were in the queue before. One song at a time, so that pause and next never wait for a long list.
+    func append(_ songs: [Song], again: Bool = false) {
+        let b = batch
+        func step(_ i: Int) {
+            guard i < songs.count else { return }
+            work.async { [self] in
+                guard !cancelled, b == batch else { return }
+                let s = songs[i]
+                if again { clear(s) }
+                if !readQueue().songs.contains(where: { $0.id == s.id }) {
+                    _ = request("POST", "/api/v1/queue", ["videoId": s.id, "insertPosition": "INSERT_AT_END"])
+                    if !wait(8, { readQueue().songs.last?.id == s.id }) { log("could not queue \(s.name)") }
+                }
+                step(i + 1)
             }
         }
+        step(0)
+    }
+    /// Takes a song out of the queue, except where it is playing.
+    private func clear(_ s: Song) {
+        for _ in 0..<5 {
+            let q = readQueue()
+            guard let i = q.songs.indices.last(where: { q.songs[$0].id == s.id && $0 != q.index }) else { return }
+            _ = request("DELETE", "/api/v1/queue/\(i)")
+            _ = wait(3) { readQueue().songs.count < q.songs.count }
+        }
+    }
+    func remove(_ s: Song) { work.async { [self] in clear(s); mine.remove(s.id) } }
+    /// Puts a song right after the one playing, or after the other songs the user queued (`last`).
+    func insert(_ s: Song, last: Bool, _ done: @escaping (Bool) -> Void) {
+        work.async { [self] in
+            let q = readQueue()
+            let ok = q.songs.indices.contains(q.index) && (q.songs[q.index].id == s.id || place(s, last: last))
+            if ok, q.songs[q.index].id != s.id { mine.insert(s.id) }
+            DispatchQueue.main.async { done(ok) }
+        }
+    }
+    private func place(_ s: Song, last: Bool) -> Bool {
+        clear(s)
+        _ = request("POST", "/api/v1/queue", ["videoId": s.id, "insertPosition": "INSERT_AFTER_CURRENT_VIDEO"])
+        var q = readQueue()
+        guard wait(8, { q = readQueue(); return q.songs.indices.contains(q.index + 1) && q.songs[q.index + 1].id == s.id }) else { return false }
+        guard last else { return true }
+        let from = q.index + 1
+        var to = from
+        while to + 1 < q.songs.count, mine.contains(q.songs[to + 1].id) { to += 1 }
+        if to > from {
+            _ = request("PATCH", "/api/v1/queue/\(from)", ["toIndex": to])
+            if !wait(3, { let n = readQueue().songs; return n.indices.contains(to) && n[to].id == s.id }) { log("\(s.name) is queued, but not in its place") }
+        }
+        return true
     }
 
     /// Songs matching `text`, or nil if the search failed. If nothing is playing, Pear is opened silently first.
@@ -252,20 +307,12 @@ final class Engine {
         c.httpShouldSetCookies = false
         return URLSession(configuration: c)
     }()
-    // "params" limits the results to songs.
-    private static let songsOnly = "EgWKAQIIAWoKEAkQBRAKEAMQBA=="
     func search(_ text: String, stopped: Bool, _ done: @escaping ([Found]?) -> Void) {
         let began = Date(), pearOpen = pear != nil && !stopped
-        var r = URLRequest(url: URL(string: "https://music.youtube.com/youtubei/v1/search?prettyPrint=false")!)
-        r.httpMethod = "POST"
-        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        r.httpBody = try? JSONSerialization.data(withJSONObject: [
-            "context": ["client": ["clientName": "WEB_REMIX", "clientVersion": "1.20261201.01.00", "hl": "en"]],
-            "query": text, "params": Engine.songsOnly] as [String: Any])
-        finder.dataTask(with: r) { [weak self] d, resp, _ in
+        finder.dataTask(with: searchRequest(text)) { [weak self] d, resp, _ in
             var out: [Found]?
             if (resp as? HTTPURLResponse)?.statusCode == 200, let d = d, let j = try? JSONSerialization.jsonObject(with: d) {
-                out = Engine.songs(in: j)
+                out = songs(in: j)
             }
             let ms = Int(Date().timeIntervalSince(began) * 1000)
             if let out = out {
@@ -283,36 +330,17 @@ final class Engine {
     private func searchPear(_ text: String, _ began: Date, _ done: @escaping ([Found]?) -> Void) {
         work.async { [self] in
             var out: [Found]?
-            let body = ["query": text, "params": Engine.songsOnly]
+            let body = ["query": text, "params": songsOnly]
             _ = wait(5) {
                 let r = request("POST", "/api/v1/search", body)
                 if r.code == 401 { _ = login() }
-                if r.code == 200, let j = r.json as? [String: Any] { out = Engine.songs(in: j) }
+                if r.code == 200, let j = r.json as? [String: Any] { out = songs(in: j) }
                 return out != nil
             }
             log("search \"\(text)\": Pear gave \(out?.count ?? -1) songs in \(Int(Date().timeIntervalSince(began) * 1000)) ms")
             DispatchQueue.main.async { done(out) }
         }
     }
-    private static func songs(in root: Any) -> [Found] {
-        var out: [Found] = []
-        func walk(_ o: Any) {
-            if let l = o as? [Any] { l.forEach(walk); return }
-            guard let m = o as? [String: Any] else { return }
-            guard let v = m["musicResponsiveListItemRenderer"] as? [String: Any] else { m.values.forEach(walk); return }
-            let cols = (v["flexColumns"] as? [[String: Any]] ?? []).map { c -> String in
-                let t = (c["musicResponsiveListItemFlexColumnRenderer"] as? [String: Any])?["text"] as? [String: Any]
-                return (t?["runs"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined()
-            }
-            if let id = (v["playlistItemData"] as? [String: Any])?["videoId"] as? String, let title = cols.first, !title.isEmpty,
-               !out.contains(where: { $0.song.id == id }) {
-                out.append(Found(song: Song(id: id, name: tidy(title)), detail: cols.count > 1 ? cols[1] : ""))
-            }
-        }
-        walk(root)
-        return out
-    }
-
     /// What Pear is doing now, or nil if it isn't answering.
     func snapshot(_ done: @escaping (Snapshot?) -> Void) {
         work.async { [self] in
@@ -325,15 +353,4 @@ final class Engine {
             DispatchQueue.main.async { done(s) }
         }
     }
-}
-
-/// "Premalo - Lyrical | Court | ..." becomes "Premalo".
-func tidy(_ t: String) -> String {
-    var s = t.components(separatedBy: "|")[0]
-    for p in ["(From", "(feat", " - Lyrical", " - Video", " Lyrical", " Full Video", " Video Song", " Video Lyrics", " Full Song"] {
-        if let r = s.range(of: p, options: .caseInsensitive) { s = String(s[..<r.lowerBound]) }
-    }
-    s = s.trimmingCharacters(in: .whitespaces)
-    if s.isEmpty { s = t }
-    return s.count > 34 ? String(s.prefix(33)) + "…" : s
 }

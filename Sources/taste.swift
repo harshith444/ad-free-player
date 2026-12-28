@@ -1,22 +1,24 @@
 import Foundation
 
-/// Remembers what was listened to, and keeps a list of 10 new songs based on it.
+/// Remembers what was listened to, and keeps a list of new songs based on it. The list grows as you scroll.
 ///
-/// Everything is stored in one file on this Mac (listening.json). To get ideas, the IDs of a few
+/// Everything is stored in one file on this device (listening.json). To get ideas, the IDs of a few
 /// favourite songs are sent to YouTube Music, with no account, asking for songs like them.
 final class Taste {
     struct Entry: Codable { var id: String; var name: String; var plays = 0, picks = 0, skips = 0; var last = Date() }
     struct Pick: Codable { var id: String; var name: String; var detail: String; var key: String }
     struct Store: Codable { var heard: [Entry] = []; var list: [Pick] = []; var shown: [String] = []; var made = Date.distantPast }
 
-    static let size = 10
+    static let size = 20
+    private var stale = false
+    private var target = Taste.size       // how long the list should be now
     private(set) var store = Store()
     private(set) var loading = false
     var onChange: (() -> Void)?
     private let file: URL
 
     init(file: URL? = nil) {
-        self.file = file ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Ad free player/listening.json")
+        self.file = file ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support/Ad free player/listening.json")
         if let d = try? Data(contentsOf: self.file), let s = try? JSONDecoder().decode(Store.self, from: d) { store = s }
     }
     private func save() {
@@ -54,6 +56,9 @@ final class Taste {
         return scored
     }
 
+    /// The favourites right now, best first.
+    var favourites: [Song] { seeds().compactMap { s in store.heard.first { $0.id == s.id } }.map { Song(id: $0.id, name: $0.name) } }
+
     /// The song to fall back on when there are no new ideas, such as without internet.
     var favourite: Song? { seeds().first.flatMap { s in store.heard.first { $0.id == s.id } }.map { Song(id: $0.id, name: $0.name) } }
 
@@ -61,24 +66,33 @@ final class Taste {
 
     /// Replaces the whole list. Songs from the old one won't be offered again.
     func renew() {
-        guard !loading else { return }
+        if loading { stale = true; return }   // as soon as the songs on their way are here
         store.shown += store.list.map { $0.key }
         store.shown = Array(store.shown.suffix(3000))
         store.list = []
         store.made = Date()
+        target = Taste.size
         save()
+        fill()
+    }
+    /// Makes the list longer, for whoever scrolls near its end.
+    func more() {
+        guard !loading else { return }
+        target = store.list.count + Taste.size
         fill()
     }
     func startUp() { if Date().timeIntervalSince(store.made) > 6 * 3600 { renew() } else { fill() } }
 
     private func fill() {
-        guard !loading, store.list.count < Taste.size else { onChange?(); return }
+        guard !loading, store.list.count < target else { onChange?(); return }
         let all = seeds()
         guard !all.isEmpty else { onChange?(); return }   // nothing has been listened to yet
         loading = true
         onChange?()
         // The strongest few, plus some others at random so the ideas keep moving.
-        fetch(Array(all.prefix(4)) + all.dropFirst(4).shuffled().prefix(3), again: true)
+        // A long list has used up what is close to them, so then songs from the list itself lead on.
+        let onward = store.list.count >= Taste.size ? store.list.suffix(20).shuffled().prefix(4).map { (id: $0.id, weight: all[0].weight / 2) } : []
+        fetch(Array(all.prefix(onward.isEmpty ? 4 : 2)) + all.dropFirst(4).shuffled().prefix(onward.isEmpty ? 3 : 2) + onward, again: true)
     }
     private func fetch(_ from: [(id: String, weight: Double)], again: Bool) {
         var ideas: [String: (pick: Pick, film: String, score: Double)] = [:]
@@ -98,7 +112,7 @@ final class Taste {
             var films: [String: Int] = [:]
             let ranked = ideas.values.sorted { $0.score > $1.score }
             for limit in [2, 100] {   // at most two from one film, unless there aren't enough songs
-                for i in ranked where store.list.count < Taste.size {
+                for i in ranked where store.list.count < target {
                     guard !ids.contains(i.pick.id), !keys.contains(i.pick.key), films[i.film, default: 0] < limit else { continue }
                     keys.insert(i.pick.key)
                     if !i.film.isEmpty { films[i.film, default: 0] += 1 }
@@ -107,11 +121,12 @@ final class Taste {
             }
             save()
             // Everything close by has been used: look further, starting from what was just found.
-            if store.list.count < Taste.size, again, !ranked.isEmpty {
+            if store.list.count < target, again, !ranked.isEmpty {
                 fetch(ranked.shuffled().prefix(6).map { ($0.pick.id, 1) }, again: false)
                 return
             }
             loading = false
+            if stale { stale = false; renew(); return }
             log("songs for you: " + store.list.map { $0.name }.joined(separator: ", "))
             onChange?()
         }
@@ -126,7 +141,7 @@ final class Taste {
     }
 
     /// YouTube Music's radio for a song. Calls back on the main thread.
-    private static func similar(to id: String, _ done: @escaping ([(pick: Pick, film: String)]) -> Void) {
+    static func similar(to id: String, _ done: @escaping ([(pick: Pick, film: String)]) -> Void) {
         var r = URLRequest(url: URL(string: "https://music.youtube.com/youtubei/v1/next?prettyPrint=false")!, timeoutInterval: 15)
         r.httpMethod = "POST"
         r.httpShouldHandleCookies = false
@@ -145,7 +160,7 @@ final class Taste {
                 let title = text(v["title"]), low = title.lowercased()
                 let secs = text(v["lengthText"]).split(separator: ":").compactMap { Int($0) }.reduce(0) { $0 * 60 + $1 }
                 guard let id = v["videoId"] as? String, secs >= 90, secs <= 480, !title.contains("|"),
-                      !["instrumental", "karaoke", "full album", "jukebox", "theme", "slowed", "8d ", "bgm", "original back", " scene"].contains(where: low.contains) else { return }
+                      !["instrumental", "karaoke", "violin", "flute", "ringtone", "full album", "jukebox", "theme", "slowed", "8d ", "bgm", "original back", " scene"].contains(where: low.contains) else { return }
                 let parts = text(v["longBylineText"]).components(separatedBy: " • ")
                 let film = parts.count > 2 && !parts[1].hasSuffix("views") ? parts[1].components(separatedBy: " (")[0] : ""
                 if film.lowercased().contains("bgm") { return }

@@ -1,0 +1,44 @@
+# Makes the Xcode project:  xcodegen generate   (install.sh does this for you)
+name: AdFreePlayer
+options:
+  bundleIdPrefix: com.harshith
+  deploymentTarget: {iOS: "18.0"}
+targets:
+  AdFreePlayer:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: Assets.xcassets
+      - path: page.js
+        buildPhase: resources
+      - path: library.json
+        buildPhase: resources
+      - path: telugu-years.json
+        buildPhase: resources
+      - path: radio.json
+        buildPhase: resources
+      - ../Sources/shared.swift
+      - ../Sources/taste.swift
+      - ../Sources/voice.swift
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Hell NO
+        CFBundleShortVersionString: "3.0"
+        CFBundleVersion: "3"
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        NSMicrophoneUsageDescription: "For voice search: say a song and it is searched for. The microphone is only on while you do that."
+        NSSpeechRecognitionUsageDescription: "Turns what you say into words to search for."
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${ADFREE_BUNDLE}
+        DEVELOPMENT_TEAM: ${ADFREE_TEAM}
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

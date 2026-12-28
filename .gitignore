@@ -4,3 +4,5 @@ listening.json
 config.json
 *.log
 *.dmg
+*.xcodeproj
+iPhone/Info.plist

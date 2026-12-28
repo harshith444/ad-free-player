@@ -1,9 +1,9 @@
 import AppKit
 import ServiceManagement
 
-final class Player: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class Player: NSObject, NSApplicationDelegate {
     enum State { case stopped, starting, playing, paused }
-    var state = State.stopped { didSet { if state != oldValue { refresh() } } }
+    var state = State.stopped { didSet { if state != oldValue { refresh(); deck.update() } } }
     var queue: [Song] = []            // a copy of Pear's queue, empty when stopped
     var index = 0
     let engine = Engine()
@@ -17,6 +17,8 @@ final class Player: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var listened = 0.0, counted = false   // how long the current song has really been heard
     var extendedFrom = ""                 // the last song that had a suggestion lined up after it
     var menuItem: NSStatusItem!
+    let deck = Deck()
+    private var hushed = false            // paused for voice search
 
     var waitingForIdeas = false           // Play was pressed before the list was ready
 
@@ -29,9 +31,16 @@ final class Player: NSObject, NSApplicationDelegate, NSMenuDelegate {
         popup = Popup(target: self, skip: #selector(skip), pause: #selector(toggle), stop: #selector(stop), search: #selector(openSearch))
         search.onSearch = { [weak self] q, done in self.map { $0.engine.search(q, stopped: $0.state == .stopped, done) } }
         search.onPlay = { [weak self] s in self?.play(found: s) }
+        search.onNext = { [weak self] s in self?.queue(s, last: false) }
+        search.onQueue = { [weak self] s in self?.queue(s, last: true) }
+        search.onJump = { [weak self] i in self?.go(i) }
+        search.onDrop = { [weak self] s in self?.engine.remove(s); self?.soon() }
+        search.onPlayAll = { [weak self] l in self?.playAll(l) }
+        search.queue = { [weak self] in (self?.queue ?? [], self?.index ?? 0) }
         search.onClose = { [weak self] in self?.closeIdle() }
         taste.onChange = { [weak self] in
             guard let self = self else { return }
+            self.deck.update()
             if self.waitingForIdeas, !self.taste.loading { self.startIdeas() }
         }
         taste.startUp()
@@ -44,10 +53,19 @@ final class Player: NSObject, NSApplicationDelegate, NSMenuDelegate {
         main.addItem(holder)
         NSApp.mainMenu = main
         menuItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        let m = NSMenu()
-        m.delegate = self
-        m.autoenablesItems = false
-        menuItem.menu = m
+        menuItem.button?.target = self
+        menuItem.button?.action = #selector(clickNote)
+        menuItem.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
+        deck.info = { [weak self] in self?.info ?? .init() }
+        deck.act = { [weak self] a in self?.act(a) }
+        deck.playlists = { [weak self] in self?.listsMenu() ?? NSMenu() }
+        deck.addTo = { [weak self] in
+            guard let self, self.state == .playing || self.state == .paused else { return nil }
+            return self.search.listMenu(for: Found(song: self.song, detail: ""))
+        }
+        deck.played = { [weak self] in self?.playedMenu() }
+        search.onListen = { [weak self] on in self?.listening(on) }
+        search.hints = { [weak self] in self.map { ($0.taste.songs.map(\.song) + $0.taste.favourites).map(\.name) } ?? [] }
         refresh()
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(t, forMode: .common)
@@ -129,6 +147,8 @@ final class Player: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func announce() {
         if announced != song.id { listened = 0; counted = false; extendedFrom = "" }
         announced = song.id
+        // The menu and the search box are in the same corner, and show the song themselves.
+        if deck.isOpen || search.panel.isVisible { deck.update(); return }
         popup.show(song.name, detail: "Up next: \(nextName)")
     }
 
@@ -153,6 +173,8 @@ final class Player: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let s = s, s.queue.indices.contains(s.index), s.queue[s.index].id == s.id {
                 self.queue = s.queue
                 self.index = s.index
+                self.search.queueChanged()
+                self.deck.update()
                 // YouTube sometimes "suggests" a song that has already played. Ours are never in the queue twice.
                 if s.id != self.announced, s.index == s.queue.count - 1, s.queue.dropLast().contains(where: { $0.id == s.id }) {
                     log("skipping repeat of \(self.song.name)")
@@ -220,21 +242,39 @@ final class Player: NSObject, NSApplicationDelegate, NSMenuDelegate {
         else if state != .starting, queue.indices.contains(i) { engine.jump(to: i); state = .playing; lastToggle = Date(); lastProgress = Date(); soon() }
     }
     @objc func openSearch() { popup.close(); search.show(taste.songs) }
-    @objc func pickIdea(_ m: NSMenuItem) { if let id = m.representedObject as? String, let f = taste.songs.first(where: { $0.song.id == id }) { play(found: f.song) } }
-    @objc func noop() {}
     @objc func newIdeas() { log("new songs for you"); taste.renew() }
     @objc func playIdeas() {
-        let all = taste.songs.map { $0.song }
+        let all = taste.songs.prefix(10).map { $0.song }   // after these, the rest of the list follows by itself
         guard let first = all.first else { return }
         log("play all songs for you")
         play(found: first)
         engine.append(Array(all.dropFirst()))
     }
-    func play(found s: Song) {
+    /// Plays a whole playlist, after which the suggestions go on.
+    func playAll(_ songs: [Song]) {
+        guard let first = songs.first else { return }
+        log("play a list of \(songs.count) songs")
+        play(found: first, atEnd: true)
+        engine.append(Array(songs.dropFirst()), again: true)
+    }
+    /// Play next, or add to the queue. With nothing playing, the song simply starts.
+    func queue(_ s: Song, last: Bool) {
+        if state == .stopped || waitingForIdeas { play(found: s); return }
+        log("\(last ? "queue" : "play next"): \(s.name)")
+        engine.insert(s, last: last) { [weak self] ok in
+            if !ok { log("could not queue \(s.name)"); self?.popup.show("Couldn't add that song", detail: s.name) }
+            self?.soon()
+        }
+    }
+    @objc func openQueue() { popup.close(); search.show(taste.songs, .queue) }
+    @objc func openLists() { popup.close(); search.show(taste.songs, .lists) }
+    @objc func newList() { popup.close(); search.show(taste.songs, .lists); search.nameNew(for: nil) }
+    @objc func playList(_ m: NSMenuItem) { if let id = m.representedObject as? UUID, let l = search.lists[id], !l.items.isEmpty { playAll(l.songs.map(\.song)) } }
+    func play(found s: Song, atEnd: Bool = false) {
         log("picked \(s.name)")
         taste.picked(s)
         if state == .stopped || state == .starting { engine.shutdown(); start(s); return }
-        engine.play(s) { [weak self] ok in
+        engine.play(s, atEnd: atEnd) { [weak self] ok in
             guard let self = self else { return }
             if !ok { log("could not add \(s.name)"); self.popup.show("Couldn't play that song", detail: s.name) }
             self.lastProgress = Date()
@@ -273,52 +313,70 @@ final class Player: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do { if s.status == .enabled { try s.unregister() } else { try s.register() } } catch { log("login item \(error)") }
     }
 
-    func menuNeedsUpdate(_ m: NSMenu) {
-        m.removeAllItems()
-        @discardableResult func add(_ t: String, _ a: Selector?, _ sym: String? = nil, key: String = "") -> NSMenuItem {
-            let i = NSMenuItem(title: t, action: a, keyEquivalent: key)
-            i.target = self
-            i.isEnabled = a != nil
-            if let sym = sym { i.image = NSImage(systemSymbolName: sym, accessibilityDescription: nil) }
-            m.addItem(i)
-            return i
+    // MARK: The menu
+
+    var info: Deck.Info {
+        var i = Deck.Info()
+        i.on = state == .playing || state == .starting
+        i.active = state == .playing || state == .paused
+        i.heading = state == .stopped ? "STOPPED" : state == .playing ? "NOW PLAYING" : state == .paused ? "PAUSED" : "STARTING"
+        i.title = state == .stopped ? "Press Play for music" : waitingForIdeas ? "Finding songs for you…" : song.name
+        i.next = i.active ? "Up next: \(nextName)" : ""
+        i.songs = taste.songs
+        i.loading = taste.loading
+        i.login = SMAppService.mainApp.status == .enabled
+        i.version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        return i
+    }
+    func act(_ a: Deck.Act) {
+        switch a {
+        case .toggle: toggle()
+        case .next: skip()
+        case .previous: previous()
+        case .stop: stop()
+        case .search: openSearch()
+        case .voice: openSearch(); search.speak()
+        case .queue: openQueue()
+        case .lists: openLists()
+        case .song(let f): play(found: f.song)
+        case .playAll: playIdeas()
+        case .renew: newIdeas()
+        case .more: taste.more()
+        case .login: login()
+        case .quit: quit()
         }
-        add(state == .stopped ? "Stopped" : waitingForIdeas ? "Finding songs for you…" : (state == .playing ? "Now playing: " : state == .starting ? "Starting: " : "Paused: ") + song.name, nil)
-        m.addItem(.separator())
-        let on = state == .playing || state == .starting
-        add(on ? "Pause" : "Play", #selector(toggle), on ? "pause.fill" : "play.fill")
-        add("Next song", #selector(skip), "forward.end.fill")
-        add("Search for a song…", #selector(openSearch), "magnifyingglass")
-        add("Previous song", #selector(previous), "backward.end.fill")
-        add("Stop", #selector(stop), "stop.fill")
-        m.addItem(.separator())
-        add(taste.songs.isEmpty ? (taste.loading ? "Finding songs for you…" : "Songs for you: none found, check your internet") : "Songs for you", nil)
-        for f in taste.songs {
-            let x = add(f.song.name, #selector(pickIdea(_:)))
-            x.representedObject = f.song.id
-            x.toolTip = f.detail
-            let t = NSMutableAttributedString(string: f.song.name, attributes: [.font: NSFont.menuFont(ofSize: 0)])
-            let from = f.detail.components(separatedBy: " • ")[0]
-            t.append(NSAttributedString(string: "   " + (from.count > 26 ? String(from.prefix(25)) + "…" : from), attributes: [.font: NSFont.menuFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]))
-            x.attributedTitle = t
+    }
+    @objc func clickNote() { popup.close(); search.close(); if let b = menuItem.button { deck.toggle(under: b) } }
+    private func item(_ t: String, _ a: Selector) -> NSMenuItem { let x = NSMenuItem(title: t, action: a, keyEquivalent: ""); x.target = self; return x }
+    func listsMenu() -> NSMenu {
+        let m = NSMenu()
+        m.autoenablesItems = false
+        for l in search.lists.all {
+            let x = item(l.name, #selector(playList(_:)))
+            x.representedObject = l.id
+            x.isEnabled = !l.items.isEmpty
+            x.toolTip = "Play \(l.count)"
+            m.addItem(x)
         }
-        if !taste.songs.isEmpty { add("Play all of these", #selector(playIdeas), "play.circle") }
-        add("Show 10 different songs", #selector(newIdeas), "arrow.clockwise").isEnabled = !taste.loading
-        m.addItem(.separator())
-        if queue.count > 1 {
-            let more = NSMenu()
-            more.autoenablesItems = false
-            for i in max(0, index - 10)..<min(queue.count, index + 15) {
-                let x = NSMenuItem(title: queue[i].name, action: #selector(pick(_:)), keyEquivalent: "")
-                x.target = self
-                x.tag = i
-                x.state = i == index ? .on : .off
-                more.addItem(x)
-            }
-            add("Played and up next", #selector(noop)).submenu = more
-            m.addItem(.separator())
+        if !search.lists.all.isEmpty { m.addItem(.separator()) }
+        m.addItem(item("New playlist…", #selector(newList)))
+        m.addItem(item("Open playlists…", #selector(openLists)))
+        return m
+    }
+    func playedMenu() -> NSMenu? {
+        guard queue.count > 1 else { return nil }
+        let m = NSMenu()
+        for i in max(0, index - 10)..<min(queue.count, index + 15) {
+            let x = item(queue[i].name, #selector(pick(_:)))
+            x.tag = i
+            x.state = i == index ? .on : .off
+            m.addItem(x)
         }
-        add("Open at login", #selector(login)).state = SMAppService.mainApp.status == .enabled ? .on : .off
-        add("Quit", #selector(quit), key: "q")
+        return m
+    }
+    /// The music waits while the microphone is open, so only you are heard.
+    func listening(_ on: Bool) {
+        if on, state == .playing { hushed = true; engine.pause(); state = .paused; lastToggle = Date() }
+        else if !on, hushed { hushed = false; if state == .paused { engine.resume(); state = .playing; lastToggle = Date(); lastProgress = Date() } }
     }
 }

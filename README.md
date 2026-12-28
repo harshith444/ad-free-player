@@ -1,10 +1,11 @@
 # Ad free player
 
-A small music player that lives in your Mac's menu bar. Search for any song, or let it pick 10 for you based on what you listen to.
+A small music player that lives in your Mac's menu bar. Search for any song, or let it pick songs for you based on what you listen to.
 
 No browser window, no Dock icon, no account needed.
 
 <p>
+  <img src="docs/menu.png" width="300" alt="Dark menu with the song that is playing, buttons, search with a microphone, and songs for you">
   <img src="docs/popup.png" width="340" alt="Popup with the song name and Stop, Pause and Next song buttons">
   <img src="docs/search.png" width="300" alt="Search box with a list of songs">
 </p>
@@ -26,9 +27,12 @@ If your Mac asks to install Apple's Command Line Tools, say yes, wait for it to 
 ## What it does
 
 - **Search:** songs show up as you type, in about half a second. Pick one to play it.
-- **Songs for you:** always 10 songs based on your listening. Songs you have already heard or been shown are left out.
+- **Queue:** next to every song are *Play next*, *Add to queue* and *Add to playlist*. Queued songs play before the suggestions.
+- **Playlists:** make, rename and delete them, drag songs into order, play all or mix. They stay on your Mac, in `~/Library/Application Support/Ad free player/playlists.json`.
+- **Voice search:** click the microphone and say a song, movie or singer. The music waits while it listens. Apple turns your voice into words, and may use its servers for that.
+- **Songs for you:** songs based on your listening. The list keeps going as you scroll. Songs you have already heard or been shown are left out, and the reload symbol gives you a new set.
 - **Keeps going:** when your songs run out, it plays the next one from your list.
-- **Popup:** shows each new song, with Stop, Pause, Next and search. It never takes over your screen or your typing.
+- **Popup:** shows each new song, with Stop, Pause, Next and search. It never takes over your screen or your typing. Esc, or a click anywhere else, closes it.
 - **Open at login:** turn it on from the music note menu. It stays silent until you press Play.
 
 ## How it works
@@ -46,7 +50,10 @@ Think of Pear as the music system and this app as the remote control. The instal
 |---|---|
 | `Sources/engine.swift` | Talks to Pear |
 | `Sources/player.swift` | Menu bar icon, menu, play, pause and skip |
-| `Sources/taste.swift` | Remembers your listening and picks 10 songs |
+| `Sources/taste.swift` | Remembers your listening and picks songs |
+| `Sources/deck.swift` | The menu that opens from the music note |
+| `Sources/look.swift` | Colours, buttons and panels |
+| `Sources/voice.swift` | Voice search, for the Mac and the iPhone |
 | `Sources/search.swift` | Search box |
 | `Sources/popup.swift` | Song popup |
 | `Sources/main.swift` | Starts the app, plus test modes |
@@ -57,6 +64,29 @@ Think of Pear as the music system and this app as the remote control. The instal
 - **If you already use Pear,** this app changes its settings: the window stays hidden, ad blocking and local control are turned on, and automatic updates are turned off.
 - **Ad blocking may go against YouTube's terms.** That is your decision to make.
 - **Tested on** an Apple silicon Mac with macOS 26. Intel Macs should work but haven't been tried.
+
+## iPhone app: Hell NO
+
+The `iPhone` folder has **Hell NO**, the same player for iPhone (iOS 18 or later): search, songs picked for you, a library of about 130 Telugu, Hindi and English lists, and the player.
+Songs keep playing with the screen locked or while you use other apps, and the lock screen buttons work. Sound goes to any Bluetooth or AirPlay speaker, or your car.
+
+It needs no Pear. YouTube Music's own phone page plays hidden inside the app, without an account.
+
+- **Playlists:** make your own, add songs with the `···` button, change the order.
+- **Queue:** `···` next to a song has *Play next* and *Add to queue*. Queued songs play before the rest of the list and the suggestions.
+- **Heart:** puts a song in *Liked songs*. Audius songs whose artist allows downloads are also saved offline by themselves.
+- **Live radio:** 38 Telugu, Hindi and English stations that don't need YouTube. If two songs in a row don't start, the app changes to radio by itself. Stations can play their own ads.
+- **New artists:** free songs from [Audius](https://audius.co).
+- **Offline songs:** add your own MP3 or M4A files, or save Audius songs whose artist allows downloads. YouTube songs can't be saved.
+
+You need [Xcode](https://apps.apple.com/app/xcode/id497799835), signed in under **Xcode > Settings > Accounts**, and **Developer Mode** on in the iPhone's **Settings > Privacy & Security**. Connect the iPhone, unlock it, then:
+
+```bash
+brew install xcodegen
+./iPhone/install.sh
+```
+
+With a free Apple account the app stops opening after 7 days; run `install.sh` again, or run `./iPhone/renew.sh setup` once and your Mac renews it for you (`./iPhone/renew.sh remove` stops that). With a paid developer account it lasts a year.
 
 ## Privacy
 

@@ -1,4 +1,26 @@
 import AppKit
+import Carbon.HIToolbox
+
+/// Listens for Esc in any app, but only while it is on. Needs no permission. The app in front doesn't get that Esc.
+final class EscKey {
+    private var key: EventHotKeyRef?, handler: EventHandlerRef?
+    var pressed: (() -> Void)?
+    var on: Bool { key != nil }
+    init() {
+        var kind = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, me in
+            Unmanaged<EscKey>.fromOpaque(me!).takeUnretainedValue().pressed?()
+            return noErr
+        }, 1, &kind, Unmanaged.passUnretained(self).toOpaque(), &handler)
+    }
+    deinit { stop(); if let h = handler { RemoveEventHandler(h) } }
+    func start() {
+        guard key == nil else { return }
+        let e = RegisterEventHotKey(UInt32(kVK_Escape), 0, EventHotKeyID(signature: 0x41444650, id: 1), GetApplicationEventTarget(), 0, &key)
+        if e != noErr { key = nil; log("Esc can't be used: \(e)") }
+    }
+    func stop() { if let k = key { UnregisterEventHotKey(k) }; key = nil }
+}
 
 final class Popup: NSObject {
     let panel: NSPanel
@@ -6,32 +28,22 @@ final class Popup: NSObject {
     let next = NSTextField(labelWithString: "")
     let xmark = NSButton()
     var hide: Timer?
+    let esc = EscKey()
+    private let away = Away()
 
     init(target: AnyObject, skip: Selector, pause: Selector, stop: Selector, search: Selector) {
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 116),
-                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel = DarkPanel(NSSize(width: 340, height: 116))
         super.init()
-        panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.hidesOnDeactivate = false
-
-        let bg = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: 340, height: 116))
-        bg.material = .popover
-        bg.state = .active
-        bg.wantsLayer = true
-        bg.layer?.cornerRadius = 16
-        bg.layer?.masksToBounds = true
-        panel.contentView = bg
+        esc.pressed = { [weak self] in self?.close() }
+        let bg = panel.contentView!
 
         let icon = NSImageView(image: NSImage(systemSymbolName: "music.note", accessibilityDescription: nil)!)
         icon.symbolConfiguration = .init(pointSize: 24, weight: .semibold)
-        icon.contentTintColor = .controlAccentColor
-        title.font = .systemFont(ofSize: 16, weight: .semibold)
+        icon.contentTintColor = orange
+        title.font = .systemFont(ofSize: 16, weight: .bold)
+        title.textColor = .white
         next.font = .systemFont(ofSize: 12)
-        next.textColor = .secondaryLabelColor
+        next.textColor = steel
         let text = NSStackView(views: [title, next])
         text.orientation = .vertical
         text.alignment = .leading
@@ -40,27 +52,26 @@ final class Popup: NSObject {
         let top = NSStackView(views: [icon, text])
         top.spacing = 12
 
-        let s = NSButton(title: "Next song", target: target, action: skip)
-        s.bezelColor = .controlAccentColor
-        let x = NSButton(title: "Stop", target: target, action: stop)
-        let k = NSButton(title: "Pause", target: target, action: pause)
-        for b in [s, x, k] { b.bezelStyle = .rounded; b.controlSize = .large }
+        let dim = NSColor(white: 1, alpha: 0.12)
+        let s = Pill("Next song", fill: orange, ink: graphite, target: target, action: skip)
+        let x = Pill("Stop", fill: dim, ink: .white, target: target, action: stop)
+        let k = Pill("Pause", fill: dim, ink: .white, target: target, action: pause)
         let row = NSStackView(views: [x, k, s])
         // The X only hides the popup. The music carries on.
         xmark.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "Close")
         xmark.symbolConfiguration = .init(pointSize: 17, weight: .medium)
-        xmark.contentTintColor = .secondaryLabelColor
+        xmark.contentTintColor = steel
         xmark.isBordered = false
         xmark.imagePosition = .imageOnly
         xmark.toolTip = "Close"
         xmark.target = self
         xmark.action = #selector(close)
-        row.distribution = .fillProportionally
+        row.distribution = .fillEqually
         row.spacing = 8
 
         let find = NSButton(image: NSImage(systemSymbolName: "magnifyingglass.circle.fill", accessibilityDescription: "Search for a song")!, target: target, action: search)
         find.symbolConfiguration = .init(pointSize: 17, weight: .medium)
-        find.contentTintColor = .secondaryLabelColor
+        find.contentTintColor = steel
         find.isBordered = false
         find.toolTip = "Search for a song"
         for v in [top, row, xmark, find] { v.translatesAutoresizingMaskIntoConstraints = false; bg.addSubview(v) }
@@ -87,8 +98,10 @@ final class Popup: NSObject {
             panel.setFrameOrigin(NSPoint(x: f.maxX - 354, y: f.maxY - 130))
         }
         panel.orderFrontRegardless()
+        esc.start()
+        away.watch { [weak self] in self?.close() }
         hide?.invalidate()
         hide = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in self?.close() }
     }
-    @objc func close() { hide?.invalidate(); panel.orderOut(nil) }
+    @objc func close() { hide?.invalidate(); esc.stop(); away.stop(); panel.orderOut(nil) }
 }

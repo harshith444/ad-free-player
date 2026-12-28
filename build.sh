@@ -31,12 +31,16 @@ cat > "$C/Info.plist" <<'P'
 <key>CFBundleExecutable</key><string>AdFreePlayer</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.0</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>3.0</string>
+<key>CFBundleVersion</key><string>3</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSUIElement</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>For voice search: say a song and it is searched for. The microphone is only on while you do that.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Turns what you say into words to search for.</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 P
-codesign --force -s - "build/$NAME.app" 2>/dev/null
+# macOS remembers "allow the microphone" per signature. Your own Apple certificate, if you have one, stays the same with every build.
+ID=$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development/{print $2; exit}')
+{ [ -n "$ID" ] && codesign --force -s "$ID" "build/$NAME.app" 2>/dev/null; } || codesign --force -s - "build/$NAME.app" 2>/dev/null
 echo "Built build/$NAME.app"

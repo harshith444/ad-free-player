@@ -1,0 +1,236 @@
+{
+ "Telugu": [
+  {
+   "id": "radio:585d5a8f-a080-44d0-8056-6305f7f7b857",
+   "name": "Vividh Bharati Hyderabad",
+   "detail": "Live radio",
+   "url": "https://radio.wavespb.com/live/89969ad91f106dde/89969ad91f106dde.m3u8"
+  },
+  {
+   "id": "radio:4d0ffd4f-ad19-4f8a-8327-cd2ff889f5d3",
+   "name": "Vividh Bharati Vijayawada",
+   "detail": "Live radio",
+   "url": "https://radio.wavespb.com/live/0beac8e921bbfdbb/0beac8e921bbfdbb.m3u8"
+  },
+  {
+   "id": "radio:fef53827-b49b-4115-b2d9-259f8f9ff705",
+   "name": "FM Rainbow Hyderabad",
+   "detail": "Live radio",
+   "url": "https://radio.wavespb.com/live/3a02c5c035815bb9/3a02c5c035815bb9.m3u8"
+  },
+  {
+   "id": "radio:54389073-cd87-4a18-8a40-c502a2762dca",
+   "name": "FM Rainbow Vijayawada",
+   "detail": "Live radio",
+   "url": "https://radio.wavespb.com/live/bad174fd7eac38d0/bad174fd7eac38d0.m3u8"
+  },
+  {
+   "id": "radio:b20ffe1c-edfa-4178-b4a8-268b5a5c13bf",
+   "name": "AP 9 FM",
+   "detail": "Live radio",
+   "url": "https://stream.ap9fm.in/radio/8000/radio.mp3"
+  },
+  {
+   "id": "radio:a1ca3c43-6694-46e9-830c-aa3e6d9545ef",
+   "name": "FM Simhapuri Nellore",
+   "detail": "Live radio",
+   "url": "https://radio.wavespb.com/live/8bc9175bb717c13b/8bc9175bb717c13b.m3u8"
+  },
+  {
+   "id": "radio:c13f96f9-1b60-4da2-816c-8af0c933ada4",
+   "name": "Vividh Bharati 102.8",
+   "detail": "Live radio",
+   "url": "https://air.pc.cdn.bitgravity.com/air/live/pbaudio034/playlist.m3u8"
+  },
+  {
+   "id": "radio:003e39e9-aee0-4941-951e-0b8441f647a6",
+   "name": "AIR Telugu",
+   "detail": "Live radio",
+   "url": "https://stream-151.zeno.fm/7kbt507d3qzuv"
+  },
+  {
+   "id": "radio:4b98f299-e4ca-4b3f-8ee4-8a67e9b58fd6",
+   "name": "London Telugu Radio",
+   "detail": "Live radio",
+   "url": "https://c8.radioboss.fm/stream/33"
+  },
+  {
+   "id": "radio:d48b22cc-999d-44cc-80c1-22aa1f665e96",
+   "name": "Akashvani Visakhapatnam",
+   "detail": "Live radio",
+   "url": "https://radio.wavespb.com/live/8362d532bd498fd0/8362d532bd498fd0.m3u8"
+  },
+  {
+   "id": "radio:ca9e9a51-1639-46ec-852c-4ffad6b15e66",
+   "name": "Akashvani Tirupati",
+   "detail": "Live radio",
+   "url": "https://radio.wavespb.com/live/1119aa26b4e9f653/1119aa26b4e9f653.m3u8"
+  },
+  {
+   "id": "radio:b2de2f21-3619-4add-8e14-235c5589fcc1",
+   "name": "SVBC Tirumala",
+   "detail": "Live radio",
+   "url": "https://radio.mslivecdn.com:6278/stream"
+  }
+ ],
+ "Hindi": [
+  {
+   "id": "radio:3bf95cf7-69fd-4ae6-b30a-d833ab3ae77c",
+   "name": "BIG 92.7 FM",
+   "detail": "Live radio",
+   "url": "https://stream.zeno.fm/dbstwo3dvhhtv"
+  },
+  {
+   "id": "radio:cf14e191-7c3d-42c6-bad4-96f87cc10d4f",
+   "name": "Filmy Mirchi",
+   "detail": "Live radio",
+   "url": "https://stream-142.zeno.fm/6n6ewddtad0uv?zs=cKmM_ShzRUaR2AGnxhugOg"
+  },
+  {
+   "id": "radio:7dd71b85-139b-4362-81b1-4206133a517c",
+   "name": "Hindi Gold Radio",
+   "detail": "Live radio",
+   "url": "https://azuracast.vibesounds.in:8010/radio.mp3"
+  },
+  {
+   "id": "radio:0db90d9a-4ecc-450c-b8fa-695405b24587",
+   "name": "Bollywood 2010s",
+   "detail": "Live radio",
+   "url": "https://drive.uber.radio/uber/bollywood2010s/icecast.audio"
+  },
+  {
+   "id": "radio:33ec3f1d-b86a-45ab-a8c6-c6940ac77753",
+   "name": "Bollywood 2000s",
+   "detail": "Live radio",
+   "url": "https://drive.uber.radio/uber/bollywood2000s/icecast.audio"
+  },
+  {
+   "id": "radio:6560f39b-7a31-4f77-abf1-8cb9528c51c0",
+   "name": "Bollywood 90s",
+   "detail": "Live radio",
+   "url": "https://stream-143.zeno.fm/fdgs82xkzhhvv"
+  },
+  {
+   "id": "radio:0e2c2465-333c-4c40-b90e-286993b2aae4",
+   "name": "Mirchi Top 20",
+   "detail": "Live radio",
+   "url": "https://drive.uber.radio/uber/bollywoodnow/icecast.audio"
+  },
+  {
+   "id": "radio:b17fe09a-96b0-46ef-9e2e-5c56faa9d0aa",
+   "name": "Hungama Dil Se",
+   "detail": "Live radio",
+   "url": "https://stream.zeno.fm/143d7gty24zuv"
+  },
+  {
+   "id": "radio:a0f09d07-716b-4d8f-9c83-23002fc9185c",
+   "name": "Bollywood Dance",
+   "detail": "Live radio",
+   "url": "https://drive.uber.radio/uber/bollywooddance/icecast.audio"
+  },
+  {
+   "id": "radio:97f4ca7a-7571-4aeb-b325-d98166a76153",
+   "name": "Kumar Sanu Radio",
+   "detail": "Live radio",
+   "url": "https://stream-164.zeno.fm/shxt7qxapy8uv"
+  },
+  {
+   "id": "radio:c6a3534f-d974-4990-a53b-609614066163",
+   "name": "Kishore Kumar Radio",
+   "detail": "Live radio",
+   "url": "https://stream.zeno.fm/0ghtfp8ztm0uv"
+  },
+  {
+   "id": "radio:db15bf87-980c-4388-a142-b0171a06ed46",
+   "name": "Mohammed Rafi Radio",
+   "detail": "Live radio",
+   "url": "https://stream.zeno.fm/6yqvumgfxtzuv"
+  },
+  {
+   "id": "radio:2a2132d9-3c72-4c11-a49f-ced18a9e2432",
+   "name": "FM Rainbow Delhi",
+   "detail": "Live radio",
+   "url": "https://d3r9rhourdc02u.cloudfront.net/assets/radio/airdelhi02/air002_Auto.m3u8"
+  },
+  {
+   "id": "radio:12f9a2e7-c667-47c9-81de-96bbd79e6375",
+   "name": "Retro Bollywood",
+   "detail": "Live radio",
+   "url": "https://stream.zeno.fm/v2zfmxef798uv"
+  }
+ ],
+ "English": [
+  {
+   "id": "radio:4ad5bdc7-01e5-47c9-a1f9-751671b4707e",
+   "name": "Capital",
+   "detail": "Live radio",
+   "url": "https://media-ssl.musicradio.com/CapitalUK"
+  },
+  {
+   "id": "radio:c4077677-dc2f-11e9-a8ba-52543be04c81",
+   "name": "Heart 80s",
+   "detail": "Live radio",
+   "url": "https://media-ssl.musicradio.com/Heart80sMP3"
+  },
+  {
+   "id": "radio:52bb00fe-dc31-11e9-a8ba-52543be04c81",
+   "name": "Heart 90s",
+   "detail": "Live radio",
+   "url": "https://media-ssl.musicradio.com/Heart90sMP3"
+  },
+  {
+   "id": "radio:fa76f16f-dc31-11e9-a8ba-52543be04c81",
+   "name": "Heart Dance",
+   "detail": "Live radio",
+   "url": "https://media-ssl.musicradio.com/HeartDanceMP3"
+  },
+  {
+   "id": "radio:bee4aa5e-e55c-499d-9bbd-75ad1b9c76b9",
+   "name": "Capital Dance",
+   "detail": "Live radio",
+   "url": "https://icecast.thisisdax.com/CapitalDanceMP3"
+  },
+  {
+   "id": "radio:172d8c95-fecd-40b7-af6f-9cdf4e8829e4",
+   "name": "Magic",
+   "detail": "Live radio",
+   "url": "https://stream-mz.hellorayo.co.uk/magicnational.mp3?direct=true&aw_0_1st.playerid=BMUK_TuneIn&aw_0_1st.skey=7374499933&stationCode=mag"
+  },
+  {
+   "id": "radio:0f1a8621-d35a-4073-83d3-7ee14207a9a9",
+   "name": "KISS",
+   "detail": "Live radio",
+   "url": "https://live-bauerkiss.sharp-stream.com/kissnational.aac?direct=true&aw_0_1st.skey=1602676850&rp_source=1&=&&___cb=60456375243858"
+  },
+  {
+   "id": "radio:2b01f54c-3e79-4bda-b1f5-eb7563f81362",
+   "name": "Pulse 102.7",
+   "detail": "Live radio",
+   "url": "https://a10.asurahosting.com:7100/radio.mp3"
+  },
+  {
+   "id": "radio:dec031e0-4419-45d2-9f3e-76e91d876c40",
+   "name": "Planet Rock",
+   "detail": "Live radio",
+   "url": "https://stream-mz.hellorayo.co.uk/planetrock.aac?direct=true&aw_0_1st.playerid=BMUK_Airable&aw_0_1st.skey=6778249992"
+  },
+  {
+   "id": "radio:dc7e3511-79b2-41f5-8b1f-a6e8098fcda4",
+   "name": "Rock FM",
+   "detail": "Live radio",
+   "url": "https://audiotainment-sw.streamabc.net/atsw-classicrock-mp3-128-2538548?"
+  },
+  {
+   "id": "radio:42c0308b-908d-4243-92e5-05d658ecb781",
+   "name": "KEXP",
+   "detail": "Live radio",
+   "url": "https://kexp.streamguys1.com/kexp160.aac?listenerid=f4bcb5c771d830fbdd4195088a946ea6&awparams=companionAds%3Atrue"
+  },
+  {
+   "id": "radio:960d4bdc-0601-11e8-ae97-52543be04c81",
+   "name": "181.FM Country",
+   "detail": "Live radio",
+   "url": "https://listen.181fm.com/181-kickincountry_128k.mp3"
+  }
+ ]
+}
