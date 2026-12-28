@@ -77,6 +77,14 @@ if args.contains("--esctest") {
     long.info = { Deck.Info(heading: "NOW PLAYING", title: "x", songs: (0..<made).map { Found(song: Song(id: "s\($0)", name: "Song \($0)"), detail: "d") }) }
     long.act = { if case .more = $0 { asked += 1; made += 20 } }
     let under = NSView()
+    var did = ""
+    let grow = long.act
+    long.act = { switch $0 { case .playNext(let f): did = "next \(f.song.id)"; case .enqueue(let f): did = "queue \(f.song.id)"; case .song(let f): did = "play \(f.song.id)"; default: grow($0) } }
+    long.open(under: under)
+    long.press(1, "Play next"); check("Play next on a song in the menu", did == "next s1" && long.isOpen && long.text.contains("Plays next: Song 1"))
+    long.press(2, "Add to queue"); check("Add to queue on a song in the menu", did == "queue s2" && long.isOpen && long.text.contains("Added to queue: Song 2"))
+    check("Add to playlist is there too, and all of it with a right click", long.text.contains("Add to playlist") && long.rightClick(0) == ["Play now", "Play next", "Add to queue", "Add to playlist"])
+    long.close()
     long.open(under: under); check("menu lists 20 songs", long.count == 20 && asked == 0)
     long.scrollToEnd(); pause(0.2); long.update()
     check("scrolling to the end loads more, and stays there", asked >= 1 && long.count == made && long.offset > 200)
@@ -206,6 +214,7 @@ if args.count == 3, args[1] == "--deck" {
     d.info = { Deck.Info(heading: "NOW PLAYING", title: "Naatu Naatu", next: "Up next: Buttabomma", on: true, active: true, songs: l.map { Found(song: Song(id: $0.0, name: $0.0), detail: $0.1) }, login: true, version: "3.0") }
     d.addTo = { NSMenu() }; d.played = { NSMenu() }
     d.update(force: true)
+    d.press(4, "")
     d.panel.contentView!.layoutSubtreeIfNeeded()
     png(d.panel.contentView!, args[2])
     print(d.text)

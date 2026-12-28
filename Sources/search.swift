@@ -16,7 +16,7 @@ private final class OrangeRow: NSTableRowView {
     }
     override var isEmphasized: Bool { get { false } set {} }
 }
-private final class Pick: NSMenuItem {
+final class Pick: NSMenuItem {
     private var run: () -> Void = {}
     convenience init(_ t: String, _ sym: String? = nil, _ f: @escaping () -> Void) {
         self.init(title: t, action: #selector(go), keyEquivalent: "")
@@ -57,6 +57,7 @@ final class SearchPanel: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
     var onPlayAll: (([Song]) -> Void)?
     var queue: () -> (songs: [Song], index: Int) = { ([], 0) }
     var onClose: (() -> Void)?
+    var onSay: ((String) -> Void)?           // what was done, when this box isn't open to show it
     let voice = Voice()
     private let away = Away()
     var onListen: ((Bool) -> Void)?          // the microphone opens or closes
@@ -173,7 +174,7 @@ final class SearchPanel: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
     }
     /// The line above the songs.
     private func say(_ s: String? = nil) {
-        if let s = s { status.stringValue = s; return }
+        if let s = s { status.stringValue = s; if !panel.isVisible { onSay?(s) }; return }
         switch mode {
         case .search: status.stringValue = !shownFor.isEmpty ? "Click a song to play it" : ideas.isEmpty ? "Type a song name" : "Songs for you, or type a song name"
         case .queue: status.stringValue = lines.isEmpty ? "Nothing in the queue. Play a song first." : "Playing now and up next"

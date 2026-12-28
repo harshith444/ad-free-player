@@ -64,6 +64,9 @@ final class Player: NSObject, NSApplicationDelegate {
             return self.search.listMenu(for: Found(song: self.song, detail: ""))
         }
         deck.played = { [weak self] in self?.playedMenu() }
+        deck.lists = { [weak self] f in self?.search.listMenu(for: f) ?? NSMenu() }
+        deck.replaced = { [weak self] in self?.search.panel.isVisible ?? false }
+        search.onSay = { [weak self] in self?.deck.say($0) }
         search.onListen = { [weak self] on in self?.listening(on) }
         search.hints = { [weak self] in self.map { ($0.taste.songs.map(\.song) + $0.taste.favourites).map(\.name) } ?? [] }
         refresh()
@@ -339,6 +342,8 @@ final class Player: NSObject, NSApplicationDelegate {
         case .queue: openQueue()
         case .lists: openLists()
         case .song(let f): play(found: f.song)
+        case .playNext(let f): queue(f.song, last: false)
+        case .enqueue(let f): queue(f.song, last: true)
         case .playAll: playIdeas()
         case .renew: newIdeas()
         case .more: taste.more()

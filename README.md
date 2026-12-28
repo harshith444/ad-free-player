@@ -27,7 +27,7 @@ If your Mac asks to install Apple's Command Line Tools, say yes, wait for it to 
 ## What it does
 
 - **Search:** songs show up as you type, in about half a second. Pick one to play it.
-- **Queue:** next to every song are *Play next*, *Add to queue* and *Add to playlist*. Queued songs play before the suggestions.
+- **Queue:** next to every song (in the menu: point at it, or right-click) are *Play next*, *Add to queue* and *Add to playlist*. Queued songs play before the suggestions.
 - **Playlists:** make, rename and delete them, drag songs into order, play all or mix. They stay on your Mac, in `~/Library/Application Support/Ad free player/playlists.json`.
 - **Voice search:** click the microphone and say a song, movie or singer. The music waits while it listens. Apple turns your voice into words, and may use its servers for that.
 - **Songs for you:** songs based on your listening. The list keeps going as you scroll. Songs you have already heard or been shown are left out, and the reload symbol gives you a new set.

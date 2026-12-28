@@ -159,6 +159,8 @@ struct Home: View {
                         Button { p.play(p.ideas, at: i, chosen: true) } label: { card(s, i) }
                             .onAppear { if i >= p.ideas.count - 6 { p.moreIdeas() } }
                             .buttonStyle(.plain).accessibilityLabel("Play \(s.name)")
+                            .contextMenu { if !s.radio { SongOptions(item: s) } }
+                            .overlay(alignment: .topTrailing) { Dots(item: s) }
                             .containerRelativeFrame(.horizontal) { w, _ in w * 0.66 }
                             .scrollTransition(.interactive, axis: .horizontal) { v, ph in
                                 v.rotation3DEffect(.degrees(ph.value * -38), axis: (0, 1, 0), perspective: 0.6)
@@ -255,6 +257,36 @@ struct Heart: View {
     }
 }
 
+/// What can be done with a song: the same everywhere in the app.
+struct SongOptions: View {
+    @EnvironmentObject var p: Player
+    @EnvironmentObject var offline: Offline
+    @EnvironmentObject var lists: Playlists
+    let item: Item
+    var queued = false
+    var add: ((Item) -> Void)?
+    var body: some View {
+        if offline.file(item.id) != nil { Button("Remove from phone", systemImage: "trash", role: .destructive) { offline.remove(item.id) } }
+        else if item.free == true { Button(offline.saving.contains(item.id) ? "Saving…" : "Save offline", systemImage: "arrow.down.circle") { Task { await offline.save(item) } } }
+        Button(lists.isLiked(item) ? "Unlike" : "Like", systemImage: lists.isLiked(item) ? "heart.slash" : "heart") { p.heart(item) }
+        Button("Add to playlist", systemImage: "text.badge.plus") { if let add { add(item) } else { p.adding = item } }
+        Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { p.playNext(item) }
+        if queued { Button("Remove from queue", systemImage: "minus.circle") { p.unqueue(item) } }
+        else { Button("Add to queue", systemImage: "text.append") { p.addToQueue(item) } }
+    }
+}
+/// The three dots on a cover. Holding the cover opens the same.
+struct Dots: View {
+    let item: Item
+    var body: some View {
+        if !item.radio {
+            Menu { SongOptions(item: item) } label: {
+                Image(systemName: "ellipsis").font(.body.weight(.bold)).foregroundStyle(cream).frame(width: 34, height: 34).background(ink.opacity(0.72), in: .circle).padding(5).contentShape(.rect)
+            }.accessibilityLabel("Options for \(item.name)")
+        }
+    }
+}
+
 struct Row: View {
     @EnvironmentObject var p: Player
     @EnvironmentObject var offline: Offline
@@ -268,13 +300,7 @@ struct Row: View {
             play
             if !item.radio {
                 Menu {
-                    if offline.file(item.id) != nil { Button("Remove from phone", systemImage: "trash", role: .destructive) { offline.remove(item.id) } }
-                    else if item.free == true { Button(offline.saving.contains(item.id) ? "Saving…" : "Save offline", systemImage: "arrow.down.circle") { Task { await offline.save(item) } } }
-                    Button(lists.isLiked(item) ? "Unlike" : "Like", systemImage: lists.isLiked(item) ? "heart.slash" : "heart") { p.heart(item) }
-                    Button("Add to playlist", systemImage: "text.badge.plus") { if let add { add(item) } else { p.adding = item } }
-                    Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { p.playNext(item) }
-                    if queued { Button("Remove from queue", systemImage: "minus.circle") { p.unqueue(item) } }
-                    else { Button("Add to queue", systemImage: "text.append") { p.addToQueue(item) } }
+                    SongOptions(item: item, queued: queued, add: add)
                 } label: { Image(systemName: "ellipsis").font(.body.weight(.bold)).foregroundStyle(cream.opacity(0.75)).frame(width: 44, height: 54).contentShape(.rect) }
                     .accessibilityLabel("Options for \(item.name)")
             }

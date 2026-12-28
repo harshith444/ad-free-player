@@ -2,7 +2,7 @@ import AppKit
 
 /// What opens when the music note in the menu bar is clicked.
 final class Deck: NSObject {
-    enum Act { case toggle, next, previous, stop, search, voice, queue, lists, song(Found), playAll, renew, more, login, quit }
+    enum Act { case toggle, next, previous, stop, search, voice, queue, lists, song(Found), playNext(Found), enqueue(Found), playAll, renew, more, login, quit }
     struct Info {
         var heading = "", title = "", next = "", on = false, active = false
         var songs: [Found] = [], loading = false, login = false, version = ""
@@ -10,7 +10,11 @@ final class Deck: NSObject {
     /// A song in the list. Lights up under the mouse or with the arrow keys.
     private final class Line: NSView {
         var run: () -> Void = {}, over: () -> Void = {}
-        var lit = false { didSet { needsDisplay = true } }
+        /// While lit, the buttons take the place of the singer.
+        var lit = false { didSet { if lit != oldValue { needsDisplay = true; if lit, buttons.isEmpty { buttons = make(); buttons.forEach { row.addArrangedSubview($0) } }; buttons.forEach { $0.isHidden = !lit }; singer?.isHidden = lit } } }
+        let row = NSStackView()
+        var singer: NSView?, buttons: [Tap] = [], make: () -> [Tap] = { [] }, options: () -> NSMenu? = { nil }
+        override func menu(for e: NSEvent) -> NSMenu? { options() }
         override func draw(_ r: NSRect) {
             guard lit else { return }
             orange.withAlphaComponent(0.28).setFill()
@@ -25,7 +29,11 @@ final class Deck: NSObject {
         override func mouseExited(with e: NSEvent) { lit = false }
         override func mouseDown(with e: NSEvent) {}
         override func mouseUp(with e: NSEvent) { if bounds.contains(convert(e.locationInWindow, from: nil)) { run() } }
-        override func hitTest(_ p: NSPoint) -> NSView? { frame.contains(p) ? self : nil }
+        override func hitTest(_ p: NSPoint) -> NSView? {
+            guard frame.contains(p) else { return nil }
+            let v = super.hitTest(p)
+            return v is Tap ? v : self
+        }
         override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
         override func accessibilityPerformPress() -> Bool { run(); return true }
     }
@@ -37,6 +45,9 @@ final class Deck: NSObject {
     var playlists: () -> NSMenu = { NSMenu() }
     var addTo: () -> NSMenu? = { nil }          // playlists for the song that is playing
     var played: () -> NSMenu? = { nil }         // played and up next
+    var lists: (Found) -> NSMenu = { _ in NSMenu() }   // playlists for a song in the list
+    var replaced: () -> Bool = { false }        // the search box has opened, to name a new playlist
+    private var said = ""
     private weak var button: NSView?
     private var lines: [Line] = [], at = -1
     private var shown = ""
@@ -65,7 +76,7 @@ final class Deck: NSObject {
         panel.orderOut(nil)
     }
     private func pick(_ a: Act) {
-        switch a { case .toggle, .next, .previous, .stop, .renew, .more, .login: break; default: close() }
+        switch a { case .toggle, .next, .previous, .stop, .renew, .more, .login, .playNext, .enqueue: break; default: close() }
         act(a)
         update()
     }
@@ -80,6 +91,34 @@ final class Deck: NSObject {
             pick(.quit)
         }
         return true
+    }
+    /// Says for a moment what was done, above the songs.
+    func say(_ s: String) {
+        guard isOpen else { return }
+        said = s
+        update(force: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in if let self, self.said == s { self.said = ""; self.update() } }
+    }
+    private func playNext(_ f: Found) { pick(.playNext(f)); say("Plays next: \(f.song.name)") }
+    private func enqueue(_ f: Found) { pick(.enqueue(f)); say("Added to queue: \(f.song.name)") }
+    private func options(_ f: Found) -> NSMenu {
+        let m = NSMenu(), p = NSMenuItem(title: "Add to playlist", action: nil, keyEquivalent: "")
+        m.addItem(Pick("Play now", "play.fill") { [weak self] in self?.pick(.song(f)) })
+        m.addItem(Pick("Play next", "text.insert") { [weak self] in self?.playNext(f) })
+        m.addItem(Pick("Add to queue", "text.append") { [weak self] in self?.enqueue(f) })
+        p.image = NSImage(systemSymbolName: "plus.circle", accessibilityDescription: nil)
+        p.submenu = lists(f)
+        m.addItem(p)
+        return m
+    }
+    private func buttons(_ f: Found) -> [Tap] {
+        [Tap("text.insert", "Play next", size: 13) { [weak self] in self?.playNext(f) },
+         Tap("text.append", "Add to queue", size: 13) { [weak self] in self?.enqueue(f) },
+         Tap("plus.circle", "Add to playlist", size: 13) { [weak self] in
+            guard let self else { return }
+            self.lists(f).popUp(positioning: nil, at: self.panel.convertPoint(fromScreen: NSEvent.mouseLocation), in: self.panel.contentView)
+            if self.replaced() { self.close() }
+         }]
     }
     private func light(_ i: Int, show: Bool = true) {
         at = i
@@ -124,7 +163,7 @@ final class Deck: NSObject {
         }
         ids = new
         for (n, f) in songs.enumerated().dropFirst(same) {
-            let l = Line(), s = NSStackView(), gap = NSView()
+            let l = Line(), s = l.row, gap = NSView()
             let name = words(f.song.name, .systemFont(ofSize: 13, weight: .semibold), .white), from = words(f.detail.components(separatedBy: " • ")[0], .systemFont(ofSize: 11), steel)
             name.setContentCompressionResistancePriority(.init(400), for: .horizontal)
             from.setContentCompressionResistancePriority(.init(200), for: .horizontal)
@@ -134,6 +173,10 @@ final class Deck: NSObject {
             l.addSubview(s)
             rows.addArrangedSubview(l)
             NSLayoutConstraint.activate([l.widthAnchor.constraint(equalTo: rows.widthAnchor), l.heightAnchor.constraint(equalToConstant: 26), s.leadingAnchor.constraint(equalTo: l.leadingAnchor, constant: 8), s.trailingAnchor.constraint(equalTo: l.trailingAnchor, constant: -8), s.centerYAnchor.constraint(equalTo: l.centerYAnchor)])
+            s.spacing = 6
+            l.singer = from
+            l.make = { [weak self] in self?.buttons(f) ?? [] }
+            l.options = { [weak self] in self?.options(f) }
             l.toolTip = f.detail
             l.setAccessibilityElement(true); l.setAccessibilityRole(.button); l.setAccessibilityLabel("Play \(f.song.name)")
             l.run = { [weak self] in self?.pick(.song(f)) }
@@ -141,6 +184,10 @@ final class Deck: NSObject {
             lines.append(l)
         }
     }
+    /// For the tests: puts the mouse on a song and presses one of its buttons.
+    func press(_ i: Int, _ tip: String) { light(i); lines[i].buttons.first { $0.toolTip == tip }?.performClick(nil) }
+    func rightClick(_ i: Int) -> [String] { options(for: i).items.map(\.title) }
+    private func options(for i: Int) -> NSMenu { lines[i].options() ?? NSMenu() }
     /// For the tests: how many songs are listed, and scrolling to the end.
     var count: Int { lines.count }
     func scrollToEnd() { panel.contentView!.layoutSubtreeIfNeeded(); scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, rows.frame.height - 260))) }
@@ -149,7 +196,7 @@ final class Deck: NSObject {
     /// Draws it again if something it shows has changed.
     func update(force: Bool = false) {
         guard force || isOpen else { return }
-        let i = info(), now = "\(i)"
+        let i = info(), now = "\(i)" + said
         guard now != shown else { return }
         shown = now
         draw(i)
@@ -215,7 +262,7 @@ final class Deck: NSObject {
 
         let again = Tap("arrow.clockwise", "Show different songs", size: 13, color: orange) { [weak self] in self?.pick(.renew) }
         again.isEnabled = !i.loading
-        add(across([heading("SONGS FOR YOU")] + [space()] + (i.songs.isEmpty ? [] : [small("Play all") { [weak self] in self?.pick(.playAll) }]) + [again], 8), after: 4)
+        add(across([said.isEmpty ? heading("SONGS FOR YOU") : words(said, .systemFont(ofSize: 12, weight: .semibold), .white)] + [space()] + (i.songs.isEmpty ? [] : [small("Play all") { [weak self] in self?.pick(.playAll) }]) + [again], 8), after: 4)
         if i.songs.isEmpty { add(words(i.loading ? "Finding songs for you…" : "None found. Check your internet.", .systemFont(ofSize: 12), steel)) }
         else { fill(i.songs); add(scroll, after: 10, edge: 10) }
         add(rule())

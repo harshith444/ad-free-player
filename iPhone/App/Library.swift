@@ -306,6 +306,8 @@ struct MixRow: View {
                                 Text(s.artist).font(.caption).foregroundStyle(cream.opacity(0.65)).lineLimit(1)
                             }.frame(width: 132)
                         }.buttonStyle(.plain).accessibilityLabel("Play \(s.name)")
+                            .contextMenu { if !s.radio { SongOptions(item: s) } }
+                            .overlay(alignment: .topTrailing) { Dots(item: s) }
                     }
                 }
             }.contentMargins(.horizontal, 20, for: .scrollContent).scrollIndicators(.hidden).frame(height: 178)
