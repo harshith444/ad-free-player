@@ -120,7 +120,7 @@ struct PlaylistPage: View {
                 .onDelete { lists.remove(id, at: $0) }
                 .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 2, leading: 12, bottom: 2, trailing: 12))
             }
-            .listStyle(.plain).scrollContentBackground(.hidden).scrollIndicators(.hidden)
+            .listStyle(.plain).clearOfBar().scrollContentBackground(.hidden).scrollIndicators(.hidden)
             .foregroundStyle(cream)
             .background { LinearGradient(colors: [tomato.mix(with: ink, by: 0.35), ink], startPoint: .top, endPoint: .center).background(ink).ignoresSafeArea() }
             .toolbarBackground(.hidden, for: .navigationBar)

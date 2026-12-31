@@ -15,7 +15,7 @@ struct Cover: View {
         Color.white.opacity(0.08)
             .overlay { if let n = Library.station(id) { StationTile(name: n) } else if let i = image ?? Covers.ready(id) { Image(uiImage: i).resizable().scaledToFill() } else { Image(systemName: "music.note").foregroundStyle(cream.opacity(0.3)) } }
             .clipped()
-            .task(id: id) { image = await Covers.get(id) }
+            .task(id: id) { image = await Covers.get(id); if image != nil { speed("first cover") } }
             .accessibilityHidden(true)
     }
 }
@@ -28,6 +28,7 @@ struct Home: View {
     @State private var full = false
     @State private var path = NavigationPath()
     @State private var keys: CGFloat = 0          // the keyboard's height
+    @State private var room: CGFloat = 0          // for the player and the search bar
     @State private var place = ScrollPosition(edge: .top)
     @AppStorage("language") private var language = "Telugu"
     @FocusState private var typing: Bool
@@ -38,13 +39,16 @@ struct Home: View {
             .tint(cream)
             .overlay(alignment: .top) { Said() }
             // Always within reach of the thumb, on every page and while scrolling.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            .environment(\.barSpace, room)
+            .onAppear { DispatchQueue.main.async { speed("screen") } }
+            .overlay(alignment: .bottom) {
                 VStack(spacing: 6) {
                     if p.current != nil, !typing { bar }
                     searchBar
                 }
                 .padding(.top, 12).padding(.bottom, typing && keys > 0 ? keys + 8 : 2)
                 .background { LinearGradient(colors: [ink.opacity(0), ink.opacity(0.92), ink], startPoint: .top, endPoint: .bottom).ignoresSafeArea().allowsHitTesting(false) }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
             }
             // The bar follows the keyboard itself: iOS loses track of it when a page closes at the same moment.
             .ignoresSafeArea(.keyboard)
@@ -62,11 +66,14 @@ struct Home: View {
     }
     private var main: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            // Only what is on the screen is made.
+            LazyVStack(alignment: .leading, spacing: 22) {
                 if !isSearch { Text("Hell NO").font(.system(size: 64, weight: .black)).fontWidth(.compressed).lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(cream).padding(.horizontal, 20).padding(.top, 8) }
                 if isSearch { found.padding(.top, 8) } else {
                     forYou
+                    ModeRow(title: "Modes", modes: Mode.moments, mixed: false)
                     PlaylistRow()
+                    ModeRow(title: "Telugu + Hindi", modes: Mode.all, mixed: true)
                     OfflineCard()
                     ForEach(library.mixes.prefix(2)) { MixRow(row: $0) }
                     LibraryRows().padding(.top, 8)
@@ -77,6 +84,7 @@ struct Home: View {
             }
             .padding(.bottom, 24)
         }
+        .clearOfBar()
         .scrollPosition($place)
         // Results start at the top, also when you were further down the page.
         .onChange(of: isSearch) { place.scrollTo(edge: .top) }
@@ -94,7 +102,7 @@ struct Home: View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").font(.headline)
             TextField("", text: $text, prompt: Text(p.listening ? "Listening… say a song or movie" : "Song, movie or genre").foregroundStyle(ink.opacity(0.55)))
-                .focused($typing).submitLabel(.search).autocorrectionDisabled().tint(tomato)
+                .focused($typing).submitLabel(.search).onSubmit { p.remember(search: text) }.autocorrectionDisabled().tint(tomato)
                 .accessibilityIdentifier("search")
             Button {
                 if !p.listening { text = ""; typing = false }
@@ -110,22 +118,54 @@ struct Home: View {
     }
 
     @ViewBuilder private var found: some View {
+        if typing || text.isEmpty, !p.offers.isEmpty { Chips(words: p.offers) { text = $0; typing = false; p.remember(search: $0) } }
         if p.searching && p.results.isEmpty { ProgressView().tint(cream).frame(maxWidth: .infinity).padding(.top, 40) }
         else if !p.note.isEmpty {
             Text(p.note).frame(maxWidth: .infinity).padding(.top, 40)
             if let r = library.radio[language] { RadioRow(stations: r) }
         }
         if text.isEmpty { genres }
-        // For a genre the lists matter most, for anything else the songs and films.
-        if isGenre, !p.lists.isEmpty { FoundRow(title: "Lists", lists: p.lists) }
-        if !isGenre, !p.films.isEmpty { FoundRow(title: "Movies and albums", lists: p.films) }
-        if !p.results.isEmpty { Text("Songs").font(.title3.weight(.bold)).padding(.horizontal, 20) }
-        LazyVStack(spacing: 4) {
-            ForEach(p.results) { s in Row(item: s, on: s.id == p.current?.id) { typing = false; p.play(found: s) } }
-        }.padding(.horizontal, 12)
-        if !isGenre, !p.lists.isEmpty { FoundRow(title: "Lists", lists: p.lists) }
+        if let m = p.mixed, !p.results.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(m).poster(34)
+                    Text(p.lists.isEmpty ? "What people play next to it" : "Mixed from \(p.lists.count) playlists by different people").font(.subheadline.weight(.medium)).foregroundStyle(cream.opacity(0.75))
+                }
+                HStack(spacing: 10) {
+                    BigButton("Play \(p.results.count) songs", "play.fill", marigold, ink) { chose(); p.play(p.results, at: 0) }
+                    BigButton("Mix", "shuffle", cream.opacity(0.14), cream) { chose(); p.play(p.results.shuffled(), at: 0) }.frame(width: 110)
+                }
+            }.padding(.horizontal, 20)
+            star
+            songs
+            if !p.lists.isEmpty { FoundRow(title: "The playlists", lists: p.lists) }
+            if !p.films.isEmpty { FoundRow(title: "Movies with these songs", lists: p.films) }
+        } else {
+            star
+            if !p.films.isEmpty { FoundRow(title: "Movies and albums", lists: p.films) }
+            if !p.results.isEmpty { Text("Songs").font(.title3.weight(.bold)).padding(.horizontal, 20) }
+            songs
+            if !p.lists.isEmpty { FoundRow(title: "Playlists", lists: p.lists) }
+        }
     }
-    private var isGenre: Bool { let t = text.lowercased(); return Finder.genres.contains { t.hasSuffix(" " + $0.lowercased()) || t == $0.lowercased() } }
+    @ViewBuilder private var star: some View {
+        if let s = p.singer {
+            NavigationLink(value: s) {
+                HStack(spacing: 14) {
+                    Art(url: s.art).frame(width: 72, height: 72).clipShape(.circle)
+                    VStack(alignment: .leading, spacing: 0) { Text(s.name).poster(26).lineLimit(1); Text("Singer").font(.subheadline).foregroundStyle(cream.opacity(0.7)) }
+                    Spacer(); Image(systemName: "chevron.right").font(.headline).foregroundStyle(cream.opacity(0.7))
+                }.contentShape(.rect)
+            }.buttonStyle(.plain).padding(.horizontal, 20)
+        }
+    }
+    private var songs: some View {
+        LazyVStack(spacing: 4) {
+            // In a mix the next song is the next one of the mix.
+            ForEach(Array(p.results.enumerated()), id: \.element.id) { i, s in Row(item: s, on: s.id == p.current?.id) { chose(); if p.mixed != nil { p.play(p.results, at: i, chosen: true) } else { p.play(found: s) } } }
+        }.padding(.horizontal, 12)
+    }
+    private func chose() { typing = false; p.remember(search: text) }
     private var genres: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Genres").poster(30)

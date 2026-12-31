@@ -13,6 +13,26 @@ func log(_ s: String) {
     }
 }
 
+/// Milliseconds since iOS started the app.
+func sinceStart() -> Int {
+    var i = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride, name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+    guard sysctl(&name, 4, &i, &size, nil, 0) == 0 else { return -1 }
+    let t = i.kp_proc.p_starttime
+    return Int((Date().timeIntervalSince1970 - Double(t.tv_sec) - Double(t.tv_usec) / 1e6) * 1000)
+}
+private var said: Set<String> = []
+/// Writes once how long something took from the start, to see if the app still starts fast.
+@MainActor func speed(_ what: String) { if said.insert(what).inserted { log("SPEED \(what) \(sinceStart()) ms") } }
+
+/// The app was started by check.sh, which looks if everything from YouTube still works. Never true in the app on your iPhone.
+#if DEBUG
+let checking = CommandLine.arguments.contains("-healthcheck")
+/// To try the check itself: "-break page" or "-break search" pretends that YouTube changed that.
+let pretend = CommandLine.arguments.firstIndex(of: "-break").flatMap { CommandLine.arguments.indices.contains($0 + 1) ? CommandLine.arguments[$0 + 1] : nil }
+#else
+let checking = false, pretend: String? = nil
+#endif
+
 /// The hidden YouTube Music page that does the playing. No account, and the page is the ordinary phone one.
 final class Page: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
     struct Tick { var id = "", time = 0.0, length = 0.0, paused = true, want = false, ad = false, removed = 0 }
@@ -23,13 +43,15 @@ final class Page: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDe
     private(set) var ready = false
     private(set) var web: WKWebView!
 
-    override init() {
-        super.init()
+    /// The page is made when it is first needed, so that the app's own screen comes first.
+    private weak var window: UIWindow?
+    func make() {
+        guard web == nil else { return }
         let c = WKWebViewConfiguration()
         c.allowsInlineMediaPlayback = true
         c.mediaTypesRequiringUserActionForPlayback = []
         c.allowsPictureInPictureMediaPlayback = false
-        let js = try! String(contentsOf: Bundle.main.url(forResource: "page", withExtension: "js")!, encoding: .utf8)
+        let js = (checking ? "window.AFPquiet=true;" : "") + (try! String(contentsOf: Bundle.main.url(forResource: "page", withExtension: "js")!, encoding: .utf8)).replacingOccurrences(of: "#movie_player", with: pretend == "page" ? "#gone" : "#movie_player")
         c.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         c.userContentController.add(self, name: "player")
         web = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 700), configuration: c)
@@ -45,19 +67,23 @@ final class Page: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDe
         WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "ads", encodedContentRuleList: rules) { list, e in
             if let list { c.userContentController.add(list) } else { log("ad rules failed: \(String(describing: e))") }
         }
+        if let window { attach(to: window) }
     }
     /// The page has to be in a window to play, so it sits underneath the app's own screen.
     func attach(to w: UIWindow) {
-        guard web.superview == nil else { return }
+        window = w
+        guard web != nil, web.superview == nil else { return }
         web.frame = w.bounds
         w.insertSubview(web, at: 0)
     }
     func open(_ id: String) {
         ready = false
+        make()
         web.load(URLRequest(url: URL(string: "https://music.youtube.com/watch?v=\(id)")!, timeoutInterval: 20))
     }
     /// Runs one of page.js's functions.
     func call(_ f: String, _ args: Any...) {
+        guard web != nil else { return }
         let list = args.map { a -> String in
             (try? JSONSerialization.data(withJSONObject: a, options: .fragmentsAllowed)).map { String(decoding: $0, as: UTF8.self) } ?? "null"
         }.joined(separator: ",")
@@ -67,7 +93,7 @@ final class Page: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDe
     func userContentController(_ u: WKUserContentController, didReceive m: WKScriptMessage) {
         guard let b = m.body as? [String: Any], let t = b["t"] as? String else { return }
         switch t {
-        case "ready": ready = true; onReady?()
+        case "ready": ready = true; MainActor.assumeIsolated { speed("player ready") }; onReady?()
         case "tick":
             onTick?(Tick(id: b["id"] as? String ?? "", time: b["time"] as? Double ?? 0, length: b["dur"] as? Double ?? 0, paused: b["paused"] as? Bool ?? true,
                          want: b["want"] as? Bool ?? false, ad: b["ad"] as? Bool ?? false, removed: b["removed"] as? Int ?? 0))
@@ -94,6 +120,18 @@ enum Covers {
     private static var other: [String: String] = [:]
     @MainActor static func know(_ i: Item) { if let a = i.art { other[i.id] = a } }
     @MainActor static func know(_ id: String, _ art: String) { other[id] = art }
+    private static let folder: URL = {
+        let f = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("covers")
+        try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true)
+        return f
+    }()
+    /// Keeps the 600 newest covers, about 50 MB.
+    static func tidyUp() {
+        let k: [URLResourceKey] = [.contentModificationDateKey]
+        guard let l = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: k), l.count > 700 else { return }
+        let old = l.map { ($0, (try? $0.resourceValues(forKeys: Set(k)).contentModificationDate) ?? .distantPast) }.sorted { $0.1 > $1.1 }.dropFirst(600)
+        for (u, _) in old { try? FileManager.default.removeItem(at: u) }
+    }
     static func ready(_ id: String) -> UIImage? { cache.object(forKey: id as NSString) }
     static func get(_ id: String) async -> UIImage? {
         if let i = ready(id) { return i }
@@ -101,6 +139,9 @@ enum Covers {
             guard let a = other[id], let u = URL(string: a), let (d, _) = try? await URLSession.shared.data(from: u), let i = UIImage(data: d) else { return nil }
             cache.setObject(i, forKey: id as NSString); return i
         }
+        // Seen before: from the phone, also without internet.
+        let kept = folder.appendingPathComponent(id + ".jpg")
+        if let d = try? Data(contentsOf: kept), let i = UIImage(data: d)?.preparingForDisplay() { cache.setObject(i, forKey: id as NSString); return i }
         for size in ["maxresdefault", "hqdefault"] {
             guard let u = URL(string: "https://i.ytimg.com/vi/\(id)/\(size).jpg"), let (d, r) = try? await URLSession.shared.data(from: u),
                   (r as? HTTPURLResponse)?.statusCode == 200, let i = UIImage(data: d) else { continue }
@@ -114,6 +155,7 @@ enum Covers {
                 i.draw(in: CGRect(x: (side - w) / 2, y: (side - h) / 2, width: w, height: h))
             }
             cache.setObject(out, forKey: id as NSString)
+            try? out.jpegData(compressionQuality: 0.8)?.write(to: kept)
             return out
         }
         return nil

@@ -72,6 +72,8 @@ Songs keep playing with the screen locked or while you use other apps, and the l
 
 It needs no Pear. YouTube Music's own phone page plays hidden inside the app, without an account.
 
+- **Search:** a song, film or singer, or just a mood: *mass songs*, *new telugu songs*, *90s melody*, *arijit sad songs*, *songs like buttabomma*. For a mood it mixes the songs from playlists by different people, the ones most of them agree on first. Mixes are kept for a day.
+- **Modes:** ready-made playlists for driving, feeling low, a party, devotion and a slow day, in Telugu and mixed with Hindi. Their songs come with the app.
 - **Playlists:** make your own, add songs with the `···` button, change the order.
 - **Queue:** `···` next to a song has *Play next* and *Add to queue*. Queued songs play before the rest of the list and the suggestions.
 - **Heart:** puts a song in *Liked songs*. Audius songs whose artist allows downloads are also saved offline by themselves.
@@ -86,7 +88,7 @@ brew install xcodegen
 ./iPhone/install.sh
 ```
 
-With a free Apple account the app stops opening after 7 days; run `install.sh` again, or run `./iPhone/renew.sh setup` once and your Mac renews it for you (`./iPhone/renew.sh remove` stops that). With a paid developer account it lasts a year.
+With a free Apple account the app stops opening after 7 days; run `install.sh` again, or run `./iPhone/renew.sh setup` once and your Mac renews it for you, once a day (`./iPhone/renew.sh remove` stops that). It also runs `./iPhone/check.sh` four times a day, which tries the app silently in a simulator and says what is broken if YouTube changed something. With a paid developer account it lasts a year.
 
 ## Privacy
 

@@ -26,7 +26,7 @@ export ADFREE_TEAM ADFREE_BUNDLE="${ADFREE_BUNDLE:-com.adfreeplayer.$(echo "$ADF
 LIST=$(mktemp); xcrun devicectl list devices --json-output "$LIST" >/dev/null 2>&1 || true
 DEVICE="${DEVICE:-$(python3 -c '
 import json,sys
-d=[x for x in json.load(open(sys.argv[1]))["result"]["devices"] if x["hardwareProperties"].get("deviceType")=="iPhone" and x["connectionProperties"].get("pairingState")=="paired"]
+d=[x for x in json.load(open(sys.argv[1]))["result"]["devices"] if x["hardwareProperties"].get("deviceType")=="iPhone" and x["hardwareProperties"].get("reality")!="simulated" and x["connectionProperties"].get("pairingState")=="paired"]
 print(d[0]["hardwareProperties"]["udid"] if d else "")' "$LIST")}"
 [ -n "$DEVICE" ] || stop "No iPhone found. Connect it with a cable, unlock it and tap Trust."
 

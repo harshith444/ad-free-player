@@ -26,6 +26,7 @@
   let first; Object.defineProperty(window, 'ytInitialPlayerResponse', { get: () => first, set: v => { first = clean(v) }, configurable: true });
 
   // 3. Nothing makes a sound until the app asks for a song.
+  const quiet = !!window.AFPquiet;   // for the health check: everything plays, nothing is heard
   let want = false, cur = null, next = null, pending = null, last = 0, startAt = 0;
   const play = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function () {
@@ -52,6 +53,7 @@
     if (!p) { pending = [id, at]; return }
     pending = null;
     p.loadVideoById(id, at || 0);
+    if (quiet) { if (p.mute) p.mute(); return }
     if (p.isMuted && p.isMuted()) p.unMute();
     if (p.setVolume) p.setVolume(100);
   };
@@ -63,18 +65,20 @@
     seek: t => { const p = player(); if (p) p.seekTo(t, true) },
     about: (title, artist, art) => setMeta(new MediaMetadata({ title, artist, album: 'Hell NO', artwork: art ? [{ src: art, sizes: '512x512', type: 'image/jpeg' }] : [] })),
   };
-  handle('play', () => tell('cmd', { c: 'play' }));
-  handle('pause', () => tell('cmd', { c: 'pause' }));
-  handle('nexttrack', () => tell('cmd', { c: 'next' }));
-  handle('previoustrack', () => tell('cmd', { c: 'previous' }));
-  try { handle('seekto', d => tell('cmd', { c: 'seek', at: d.seekTime })) } catch (e) {}
+  // iOS forgets buttons that were set before there was a player, and then shows "10 seconds" instead of
+  // next and previous. So they are set again whenever a song starts.
+  const buttons = () => {
+    for (const [n, c] of [['play', 'play'], ['pause', 'pause'], ['nexttrack', 'next'], ['previoustrack', 'previous']]) handle(n, () => tell('cmd', { c }));
+    try { handle('seekto', d => tell('cmd', { c: 'seek', at: d.seekTime })) } catch (e) {}
+  };
+  buttons();
 
   const report = force => {
     const now = Date.now(); if (!force && now - last < 900) return; last = now;
     const v = video(), p = player(); if (!v || !p || !cur) return;
     const id = (p.getVideoData && p.getVideoData() || {}).video_id;
     const ad = p.classList.contains('ad-showing');
-    if (ad) { v.muted = true; if (isFinite(v.duration)) v.currentTime = v.duration } else if (v.muted) v.muted = false;
+    if (ad) { v.muted = true; if (isFinite(v.duration)) v.currentTime = v.duration } else if (quiet) v.muted = true; else if (v.muted) v.muted = false;
     const dur = isFinite(v.duration) ? v.duration : 0;
     if (dur) try { where({ duration: dur, position: Math.min(v.currentTime, dur), playbackRate: 1 }) } catch (e) {}
     tell('tick', { id, time: v.currentTime, dur, paused: v.paused, want, ad, removed });
@@ -92,7 +96,7 @@
     if (want && next && v.duration > 20 && v.duration - v.currentTime < 0.4 && playingId() === cur) finish(); else report(false);
   });
   own('pause', () => report(true));
-  own('playing', e => { if (!want) e.target.pause(); report(true) });
+  own('playing', e => { buttons(); if (quiet) e.target.muted = true; if (!want) e.target.pause(); report(true) });
   own('ended', e => {
     e.stopImmediatePropagation();
     if (want && playingId() === cur && Date.now() - startAt > 3000) finish();

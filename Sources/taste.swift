@@ -81,7 +81,16 @@ final class Taste {
         target = store.list.count + Taste.size
         fill()
     }
-    func startUp() { if Date().timeIntervalSince(store.made) > 6 * 3600 { renew() } else { fill() } }
+    func startUp() {
+        guard Date().timeIntervalSince(store.made) > 6 * 3600 else { fill(); return }
+        guard store.list.count >= 16 else { renew(); return }
+        // The songs from last time make way, but the rest is there at once while new ones are looked for.
+        store.shown = Array((store.shown + store.list.prefix(10).map { $0.key }).suffix(3000))
+        store.list.removeFirst(10)
+        store.made = Date()
+        save()
+        fill()
+    }
 
     private func fill() {
         guard !loading, store.list.count < target else { onChange?(); return }
@@ -134,6 +143,14 @@ final class Taste {
 
     /// "Aarambhame Le (From "Jersey")" and "AARAMBHAME LE" are the same song.
     static func key(_ t: String) -> String {
+        if let k = keys.object(forKey: t as NSString) { return k as String }
+        let k = makeKey(t)
+        keys.setObject(k as NSString, forKey: t as NSString)
+        return k
+    }
+    /// The same names are looked at again and again, and making a key is slow.
+    private static let keys: NSCache<NSString, NSString> = { let c = NSCache<NSString, NSString>(); c.countLimit = 20000; return c }()
+    private static func makeKey(_ t: String) -> String {
         let s = tidy(t).replacingOccurrences(of: #"[\(\[].*"#, with: "", options: .regularExpression)
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
         let k = String(s.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })

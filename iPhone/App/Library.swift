@@ -1,5 +1,8 @@
 import SwiftUI
 
+/// Reads the songs in an answer from YouTube Music, away from the screen: an answer can be a megabyte.
+nonisolated func readSongs(_ d: Data) async -> [Item]? { (try? JSONSerialization.jsonObject(with: d)).map { songs(in: $0).map(Item.init) } }
+
 /// A list of songs: a YouTube Music playlist or album, a singer ("artist:name"), or a year of Telugu
 /// films ("year:2005"). `by` is the album's composer, used where songs don't name a singer.
 struct SongList: Identifiable, Codable, Hashable { let id: String, name: String, art: String, star: Bool; var by: String?; var singer: Bool { id.hasPrefix("artist:") } }
@@ -21,19 +24,29 @@ struct Language: Codable, Identifiable { let language: String, shelves: [Shelf];
     private var asked = 0
 
     /// Songs from Telugu films, by year. They come with the app (telugu-years.json).
-    static let years: [String: [Item]] = {
+    nonisolated static let years: [String: [Item]] = {
         guard let u = Bundle.main.url(forResource: "telugu-years", withExtension: "json"), let d = try? Data(contentsOf: u),
               let y = try? JSONDecoder().decode([String: [[String]]].self, from: d) else { log("telugu-years.json couldn't be read"); return [:] }
         return y.mapValues { $0.filter { $0.count == 3 }.map { Item(id: $0[0], name: $0[1], detail: $0[2]) } }
     }()
 
+    /// Gets the tables for searching ready, away from the screen, a moment after the app has opened.
+    static func warm() { Task.detached(priority: .utility) { _ = byName.count + filmNames.count + Ask.names.count } }
     /// The films in that file, for finding one by name straight away.
-    static let films: [(list: SongList, key: String, items: [Item])] = years.sorted { $0.key > $1.key }.flatMap { year, songs in
+    nonisolated static let films: [(list: SongList, key: String, items: [Item])] = years.sorted { $0.key > $1.key }.flatMap { year, songs in
         var order: [String] = [], by: [String: [Item]] = [:]
         for s in songs { let f = s.detail.components(separatedBy: " • ")[0]; if by[f] == nil { order.append(f) }; by[f, default: []].append(s) }
         return order.map { f in (SongList(id: "film:\(year):\(f)", name: f, art: "https://i.ytimg.com/vi/\(by[f]![0].id)/mqdefault.jpg", star: false, by: year), plain(f), by[f]!) }
     }
-    static func plain(_ t: String) -> String { String(t.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }) }
+    /// "Race Gurram HD" is a film, not a song.
+    static func isFilm(_ t: String) -> Bool { let k = Taste.key(t.precomposedStringWithCompatibilityMapping).lowercased().replacingOccurrences(of: "hd", with: ""); return filmNames.contains(k) }
+    /// Every word in a film's or singer's name, so that none of them is taken for a spelling mistake.
+    nonisolated static var nameWords: [String] { films.flatMap { f in ([f.list.name] + f.items.map { $0.name + " " + $0.detail }).flatMap { $0.lowercased().split { !$0.isLetter }.map(String.init) } } }
+    nonisolated private static let filmNames = Set(films.map(\.key))
+    /// The Telugu film a song is from, by the song's name.
+    static func film(of song: String) -> SongList? { byName[Taste.key(song)] }
+    nonisolated private static let byName: [String: SongList] = Dictionary(films.flatMap { f in f.items.map { (Taste.key($0.name), f.list) } }, uniquingKeysWith: { a, _ in a })
+    nonisolated static func plain(_ t: String) -> String { String(t.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }) }
     /// Films and songs in the app's own file with these words in the name.
     static func local(_ q: String) -> (films: [SongList], songs: [Item]) {
         var k = plain(q)
@@ -58,6 +71,7 @@ struct Language: Codable, Identifiable { let language: String, shelves: [Shelf];
     func songs(in l: SongList) async -> [Item]? {
         if let s = opened[l.id] { return s }
         if l.id == Library.free.id { return await freeSongs() }
+        if l.id.hasPrefix("mode:") { return await ModeSongs.songs(l, self) }
         if l.id.hasPrefix("film:") { return Library.films.first { $0.list.id == l.id }?.items }
         if l.id.hasPrefix("year:") {
             let y = String(l.id.dropFirst(5))
@@ -78,8 +92,8 @@ struct Language: Codable, Identifiable { let language: String, shelves: [Shelf];
         }
         r.timeoutInterval = 10; r.httpShouldHandleCookies = false
         guard let (d, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200,
-              let j = try? JSONSerialization.jsonObject(with: d) else { log("couldn't open \(l.name)"); return nil }
-        let out = AdFreePlayer.songs(in: j).map(Item.init).map { Item(id: $0.id, name: $0.name, detail: $0.detail.isEmpty ? l.by ?? "" : $0.detail) }
+              let found = await readSongs(d) else { log("couldn't open \(l.name)"); return nil }
+        let out = found.map { Item(id: $0.id, name: $0.name, detail: $0.detail.isEmpty ? l.by ?? "" : $0.detail) }
         log("opened \(l.name): \(out.count) songs")
         if !out.isEmpty { opened[l.id] = out }
         return out
@@ -171,6 +185,24 @@ enum Finder {
     private static let albumsOnly = "EgWKAQIYAWoKEAkQBRAKEAMQBA==", listsOnly = "EgeKAQQoAEABagwQDhAKEAMQBRAJEAQ="
     static func albums(_ q: String) async -> [SongList]? { await find(q, albumsOnly) }
     static func lists(_ q: String) async -> [SongList]? { await find(q, listsOnly) }
+    /// Lists by YouTube Music itself.
+    static func featured(_ q: String) async -> [SongList]? { await find(q, "EgeKAQQoADgBagwQDhAKEAMQBRAJEAQ=") }
+    /// What YouTube Music suggests while typing.
+    static func suggest(_ q: String) async -> [String] {
+        var r = searchRequest("")
+        r.url = URL(string: "https://music.youtube.com/youtubei/v1/music/get_search_suggestions?prettyPrint=false")
+        r.timeoutInterval = 5; r.httpShouldHandleCookies = false
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["context": ["client": ["clientName": "WEB_REMIX", "clientVersion": "1.20261201.01.00", "hl": "en"]], "input": q] as [String: Any])
+        guard let (d, _) = try? await URLSession.shared.data(for: r), let j = try? JSONSerialization.jsonObject(with: d) else { return [] }
+        var out: [String] = []
+        func walk(_ o: Any) {
+            if let l = o as? [Any] { l.forEach(walk); return }
+            guard let m = o as? [String: Any] else { return }
+            if let s = m["searchSuggestionRenderer"] as? [String: Any] { out.append(((s["suggestion"] as? [String: Any])?["runs"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined()) } else { m.values.forEach(walk) }
+        }
+        walk(j)
+        return out
+    }
 
     private static func find(_ q: String, _ filter: String) async -> [SongList]? {
         var r = searchRequest(q, only: filter)
@@ -327,7 +359,7 @@ struct ListPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Group { if list.id == Library.free.id { StationTile(name: list.name) } else if list.art.isEmpty { YearTile(year: list.name) } else { Art(url: list.art) } }.frame(width: 220, height: 220).clipShape(list.star ? AnyShape(.circle) : AnyShape(.rect(cornerRadius: 6)))
+                Group { if let m = Mode.of(list) { ModeTile(mode: m, mixed: list.id.hasSuffix("Hindi")) } else if list.id == Library.free.id { StationTile(name: list.name) } else if list.art.isEmpty { YearTile(year: list.name) } else { Art(url: list.art) } }.frame(width: 220, height: 220).clipShape(list.star ? AnyShape(.circle) : AnyShape(.rect(cornerRadius: 6)))
                     .shadow(color: .black.opacity(0.5), radius: 18, y: 12).frame(maxWidth: .infinity)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(list.id.hasPrefix("year:") ? "Telugu \(list.name)" : list.name).poster(44).lineLimit(2).minimumScaleFactor(0.6)
@@ -338,7 +370,7 @@ struct ListPage: View {
                         BigButton("Play \(items.count) songs", "play.fill", marigold, ink) { p.play(items, at: 0) }
                         BigButton("Mix", "shuffle", cream.opacity(0.14), cream) { p.play(items.shuffled(), at: 0) }.frame(width: 110)
                     }.padding(.horizontal, 20)
-                    Button { lists.make(list.id.hasPrefix("year:") ? "Telugu \(list.name)" : list.name, items); kept = true } label: {
+                    Button { lists.make(list.id.hasPrefix("year:") ? "Telugu \(list.name)" : list.id.hasSuffix("+Hindi") ? "\(list.name), Telugu + Hindi" : list.name, items); kept = true } label: {
                         Label(kept ? "In your playlists" : "Save as my playlist", systemImage: kept ? "checkmark" : "plus").font(.subheadline.weight(.semibold)).padding(.vertical, 6)
                     }.buttonStyle(.plain).disabled(kept).padding(.horizontal, 20)
                     LazyVStack(spacing: 4) {
@@ -352,6 +384,7 @@ struct ListPage: View {
                 } else { ProgressView().tint(cream).frame(maxWidth: .infinity).padding(.top, 30) }
             }.padding(.bottom, 24)
         }
+        .clearOfBar()
         .scrollIndicators(.hidden)
         .foregroundStyle(cream)
         .background { LinearGradient(colors: [tomato.mix(with: ink, by: 0.35), ink], startPoint: .top, endPoint: .center).background(ink).ignoresSafeArea() }

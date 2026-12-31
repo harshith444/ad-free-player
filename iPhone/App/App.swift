@@ -21,6 +21,57 @@ private struct Under: UIViewRepresentable {
 }
 
 #if DEBUG
+/// Run with "-healthcheck" by check.sh: does everything the app gets from YouTube still work? Makes no sound.
+@MainActor func healthCheck(_ p: Player) async {
+    func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+    func until(_ s: Double, _ ok: () -> Bool) async -> Bool { let end = Date().addingTimeInterval(s); while !ok() { if Date() > end { return false }; await wait(0.25) }; return true }
+    func say(_ ok: Bool, _ what: String, _ more: String) { log("HEALTH \(ok ? "ok" : "FAIL") \(what): \(more)") }
+
+    // Searching and suggestions, asked the same way the app does.
+    var code = 0, found = 0
+    var r = searchRequest("naatu naatu"); r.timeoutInterval = 12; r.httpShouldHandleCookies = false
+    if let (d, a) = try? await URLSession.shared.data(for: r) {
+        code = (a as? HTTPURLResponse)?.statusCode ?? 0
+        found = (try? JSONSerialization.jsonObject(with: d)).map { songs(in: $0).count } ?? 0
+    }
+    if pretend == "search" { found = 0 }
+    if [403, 429].contains(code) { log("HEALTH limited search: YouTube answered \(code)") } else { say(found >= 5, "search", "\(found) songs, answer \(code)") }
+    let films = await Finder.albums("pushpa")?.count ?? 0, lists = await Finder.lists("telugu folk songs")?.count ?? 0
+    say(films > 0 && lists > 0, "movie and list search", "\(films) movies, \(lists) lists")
+    let like: Int = await withCheckedContinuation { c in Taste.similar(to: "AbaAxgufFA8") { c.resume(returning: $0.count) } }
+    say(like >= 5, "songs for you", "\(like) songs")
+    var inList = 0
+    for l in p.library.languages.flatMap({ $0.shelves.first?.lists.prefix(1) ?? [] }) { inList = max(inList, await p.library.songs(in: l)?.count ?? 0) }
+    say(inList > 0, "library lists", "\(inList) songs")
+    var cover = false
+    for id in ["AbaAxgufFA8", "TTGQX0CXlL0"] where !cover { cover = await Covers.get(id) != nil }
+    say(cover, "covers", cover ? "loaded" : "no picture")
+
+    // Playing. One song can disappear from YouTube, three at once mean that playing is broken.
+    say(await until(30) { p.page.ready }, "player page", p.page.ready ? "found the player" : "the page has no player the app knows")
+    let songs = [("AbaAxgufFA8", "Naatu Naatu"), ("TTGQX0CXlL0", "Mr. Perfect"), ("I2MVpRQ4fAw", "Baby Shake Your Body")].map { Item(id: $0.0, name: $0.1, detail: "") }
+    var plays = false, tried = 0
+    for i in songs.indices where !plays {
+        tried += 1
+        p.play(songs, at: i)
+        plays = await until(28) { p.current?.id == songs[i].id && p.state == .playing && p.time > 4 }
+    }
+    say(plays, "playing songs", plays ? "\(p.current?.name ?? "") played, try \(tried)" : "none of \(tried) songs started")
+    if plays {
+        // Playing in the background isn't tried: iOS pauses a muted song there, and this has to be silent.
+        let was = p.current?.id
+        p.next()
+        let on = await until(28) { p.current?.id != was && p.state == .playing && p.time > 2 }
+        say(on, "next song", on ? "\(p.current?.name ?? "") played" : "it didn't start")
+        let second = p.current?.id
+        p.seek(max(0, p.length - 6))
+        let after = await until(35) { p.current?.id != second && p.state == .playing && p.time > 1 }
+        say(after, "going on by itself", after ? "yes" : "nothing played after the song ended")
+        say(p.adsSeen == 0, "ad blocking", p.adsSeen == 0 ? "\(p.ads) taken out" : "ads got through")
+    }
+    p.pause()
+    log("HEALTH done")
+}
 /// Run with "-offlinetest <file> <not a song>": own file, saved free song, both in the background.
 @MainActor func offlineTest(_ p: Player) async {
     func note(_ s: String) { log("TEST \(s): \(p.current?.name ?? "-") / \(p.current?.detail ?? "") \(p.state) at \(Int(p.time))/\(Int(p.length)) s, cover \(p.cover != nil), from \(p.current.flatMap { p.offline.file($0.id) } != nil ? "phone" : "internet")") }
@@ -91,8 +142,39 @@ private struct Under: UIViewRepresentable {
     log("TEST \(p.ideas.count == 20 && old.isDisjoint(with: p.ideas.map { Taste.key($0.name) }) ? "ok  " : "FAIL") reload: \(p.ideas.count) songs, seen before \(p.ideas.filter { old.contains(Taste.key($0.name)) }.count)")
     log("TEST done")
 }
+/// Run with "-searchtest <words> <words>…": what the search finds. Makes no sound.
+@MainActor func searchTest(_ p: Player) async {
+    let a = CommandLine.arguments
+    try? await Task.sleep(for: .seconds(2))
+    for q in a.dropFirst(a.firstIndex(of: "-searchtest")! + 1) {
+        let began = Date()
+        await p.search(q)
+        log("TEST === \(q): \(p.mixed ?? "a name")\(p.singer.map { ", singer \($0.name)" } ?? ""), \(p.results.count) songs, \(String(format: "%.1f", Date().timeIntervalSince(began))) s, \(p.note)")
+        log("TEST songs: " + p.results.prefix(14).map { "\($0.name) [\($0.singer)]" }.joined(separator: " | "))
+        log("TEST films: " + p.films.prefix(7).map(\.name).joined(separator: " | "))
+        log("TEST lists: " + p.lists.prefix(10).map { "\($0.name) {\($0.by ?? "")}" }.joined(separator: " | "))
+        try? await Task.sleep(for: .milliseconds(500))
+        log("TEST offers: " + p.offers.joined(separator: " | "))
+    }
+    log("TEST done")
+}
+/// Run with "-makemodes <seconds>": looks for the songs of every mode, with a pause in between, and writes modes.json.
+@MainActor func makeModes(_ p: Player) async {
+    let pause = Double(CommandLine.arguments.last ?? "") ?? 45
+    let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("modes.json")
+    var out = (try? JSONDecoder().decode([String: ModeSongs.Kept].self, from: Data(contentsOf: file))) ?? [:]
+    for m in Mode.all { for t in ["Telugu", "Hindi"] where out["\(m.ask) \(t)"] == nil {
+        let s = await ModeSongs.look(m, t, p.library)
+        log("TEST mode \(m.ask) \(t): \(s?.count ?? 0) songs: " + (s ?? []).prefix(12).map { "\($0.name) [\($0.singer)]" }.joined(separator: " | "))
+        if s == nil, Blend.busy { log("TEST YouTube is busy, stopping"); log("TEST done"); return }
+        if let s { out["\(m.ask) \(t)"] = .init(made: Date(), songs: s); try? JSONEncoder().encode(out).write(to: file) }
+        try? await Task.sleep(for: .seconds(pause))
+    } }
+    log("TEST done")
+}
 /// Run with "-queuetest": the order of the queue. Makes no sound.
 @MainActor func queueTest(_ p: Player) async {
+    p.page.make()
     await p.page.web.setAllMediaPlaybackSuspended(true)
     func item(_ i: Int) -> Item { let s = Library.films.flatMap(\.items)[i]; return Item(id: s.id, name: "S\(i)", detail: "") }
     func order() -> String { p.queue.dropFirst(p.index).map(\.name).joined(separator: " ") }
@@ -138,6 +220,9 @@ private struct Under: UIViewRepresentable {
 }
 /// Run with "-selftest": plays, then changes songs by itself, writing what happens to the log.
 @MainActor private func selfTest(_ p: Player) async {
+    if checking { await healthCheck(p); return }
+    if CommandLine.arguments.contains("-makemodes") { await makeModes(p); return }
+    if CommandLine.arguments.contains("-searchtest") { await searchTest(p); return }
     if CommandLine.arguments.contains("-endlesstest") { await endlessTest(p); return }
     if CommandLine.arguments.contains("-voicetest") { await voiceTest(p); return }
     if CommandLine.arguments.contains("-queuetest") { await queueTest(p); return }

@@ -119,7 +119,7 @@ struct OfflinePage: View {
             .onDelete { o in o.map { songs[$0].id }.forEach(offline.remove) }
             .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 2, leading: 12, bottom: 2, trailing: 12))
         }
-        .listStyle(.plain).scrollContentBackground(.hidden).scrollIndicators(.hidden).foregroundStyle(cream)
+        .listStyle(.plain).clearOfBar().scrollContentBackground(.hidden).scrollIndicators(.hidden).foregroundStyle(cream)
         .background { LinearGradient(colors: [tomato.mix(with: ink, by: 0.35), ink], startPoint: .top, endPoint: .center).background(ink).ignoresSafeArea() }
         .toolbarBackground(.hidden, for: .navigationBar)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.audio], allowsMultipleSelection: true) { r in if let f = try? r.get() { Task { await offline.add(f) } } }
